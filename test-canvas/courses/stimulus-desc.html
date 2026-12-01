@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta name="robots" content="noindex, nofollow" /><meta charset="utf-8">
+  <title>Figure in the QUIZ DESCRIPTION - Classic</title>
+<style>
+  body{font-family:system-ui;margin:0;padding:20px;max-width:900px;background:#f5f5f5;color:#2d3b45}
+  .question_holder{margin-bottom:22px}
+  .question{background:#fff;border:1px solid #c7cdd1;border-radius:4px}
+  .question_name{background:#f5f5f5;border-bottom:1px solid #c7cdd1;padding:9px 16px;font-weight:700}
+  .question_text{padding:16px;line-height:1.6}
+  .answers{padding:0 16px 16px}
+  .answer{margin:6px 0;padding:7px 10px;display:flex;gap:10px}
+  #quiz_instructions{background:#fff;border:1px solid #c7cdd1;padding:14px 16px;margin-bottom:22px}
+  #log{position:fixed;right:8px;top:8px;width:470px;max-height:94vh;overflow:auto;
+       font-family:ui-monospace,monospace;font-size:11px;white-space:pre-wrap;
+       background:#111;color:#ddd;padding:10px;border-radius:6px;z-index:2147483646}
+  .pass{color:#4ade80}.fail{color:#f87171}
+</style>
+</head>
+<body>
+<h1>Classic: the figure is in the QUIZ DESCRIPTION</h1>
+<p>Exactly the shape the student reported - no "text (no question)" item
+anywhere on the page, the histogram sits in the quiz description itself, and
+three separate questions depend on it. Also drives Solve All, not just a click.</p>
+
+<!-- The real Canvas container for a quiz description, with the figure inside. -->
+<div id="quiz_instructions" class="user_content">
+  <p>XII. USE THE INFORMATION BELOW TO ANSWER PROBLEMS 36, 37 AND 38.
+  A random sample of the annual salaries of 48 teachers in the Los Angeles area
+  was taken and the following histogram was created from the data.</p>
+  <p><img id="thefigure" src="/test-canvas/courses/img/histogram.png" width="760" height="460" alt=""></p>
+  <p>Express all answers as whole numbers.</p>
+</div>
+
+<div class="question_holder">
+<div class="question display_question" id="question_1" data-question-type="multiple_choice_question">
+  <div class="question_name"><span>Question 36</span></div>
+  <div class="question_text">Choose the statement that best describes the distribution.</div>
+  <div class="answers">
+    <div class="answer"><input type="radio" name="q1"><label class="answer_label">The distribution is skewed to the right</label></div>
+    <div class="answer"><input type="radio" name="q1"><label class="answer_label">The distribution is both mound-shaped and symmetric</label></div>
+    <div class="answer"><input type="radio" name="q1"><label class="answer_label">The distribution is bimodal</label></div>
+  </div>
+</div>
+</div>
+
+<div class="question_holder">
+<div class="question display_question" id="question_2" data-question-type="multiple_choice_question">
+  <div class="question_name"><span>Question 37</span></div>
+  <div class="question_text">How many teachers earned between 40 and 50 thousand?</div>
+  <div class="answers">
+    <div class="answer"><input type="radio" name="q2"><label class="answer_label">4</label></div>
+    <div class="answer"><input type="radio" name="q2"><label class="answer_label">9</label></div>
+    <div class="answer"><input type="radio" name="q2"><label class="answer_label">6</label></div>
+  </div>
+</div>
+</div>
+
+<div class="question_holder">
+<div class="question display_question" id="question_3" data-question-type="multiple_choice_question">
+  <div class="question_name"><span>Question 38</span></div>
+  <div class="question_text">What is the total number of teachers in the sample?</div>
+  <div class="answers">
+    <div class="answer"><input type="radio" name="q3"><label class="answer_label">40</label></div>
+    <div class="answer"><input type="radio" name="q3"><label class="answer_label">48</label></div>
+    <div class="answer"><input type="radio" name="q3"><label class="answer_label">52</label></div>
+  </div>
+</div>
+</div>
+
+<div id="log">running...</div>
+
+<script>
+const solves = [];
+let fetchCalls = 0;
+const store = {
+  answerlySession: { code: 'ANS-TEST', token: 't' },
+  answerlyQuizActive: true,
+  answerlyQuizStealthActive: false,
+  answerlyScreenshotActive: false,
+  answerlyScreenshotStealthActive: false,
+};
+const changeListeners = [], msgListeners = [];
+window.chrome = {
+  runtime: {
+    lastError: null,
+    onMessage: { addListener(fn) { msgListeners.push(fn); } },
+    getURL: p => p,
+    sendMessage(msg, cb) {
+      if (msg.type === 'FETCH_IMAGE') {
+        fetchCalls++;
+        var WORKER_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFUlEQVR4nGP8z4AATAxQxhAXAAQYABKgARH7+VHhAAAAAElFTkSuQmCC';
+        if (cb) setTimeout(function () { cb({ dataUrl: WORKER_PNG }); }, 5);
+        return;
+      }
+      if (msg.type === 'SOLVE_QUESTION') {
+        solves.push({
+          q: String(msg.question || '').slice(0, 50),
+          n: Array.isArray(msg.stimulusImages) ? msg.stimulusImages.length : 0,
+          ctx: String(msg.quizContext || ''),
+        });
+        if (cb) setTimeout(function () { cb({ answer: '48' }); }, 5);
+        return;
+      }
+      if (cb) setTimeout(function () { cb({ ok: true }); }, 5);
+    },
+  },
+  storage: {
+    local: {
+      get(keys, cb) { const l = Array.isArray(keys) ? keys : [keys]; const o = {};
+        l.forEach(k => { if (k in store && store[k] !== null) o[k] = store[k]; }); cb(o); },
+      set(obj, cb) { const ch = {};
+        Object.keys(obj).forEach(k => { ch[k] = { oldValue: store[k], newValue: obj[k] }; store[k] = obj[k]; });
+        changeListeners.forEach(fn => fn(ch, 'local')); if (cb) cb(); },
+      remove(keys, cb) { (Array.isArray(keys) ? keys : [keys]).forEach(k => delete store[k]); if (cb) cb(); },
+    },
+    onChanged: { addListener(fn) { changeListeners.push(fn); } },
+  },
+};
+const tick = ms => new Promise(r => setTimeout(r, ms));
+const post = m => msgListeners.forEach(fn => fn(m, {}, function () {}));
+</script>
+
+<script>document.write('<scr'+'ipt src="/extension/content/quizSolver.js?t='+Date.now()+'"><\/scr'+'ipt>')</script>
+
+<script>
+const results = [];
+const check = (n, ok, d) => results.push({ n: n, ok: !!ok, d: d === undefined ? '' : String(d) });
+
+(async () => {
+  await tick(3000);
+
+  // SOLVE ALL - the path a student actually uses, not three separate clicks.
+  solves.length = 0;
+  post({ type: 'SOLVE_ALL' });
+  for (let i = 0; i < 160 && solves.length < 3; i++) await tick(100);
+  await tick(800);
+
+  check('Solve All reached all three questions',
+        solves.length === 3, 'solves=' + solves.length);
+
+  const withFig = solves.filter(s => s.n === 1).length;
+  check('EVERY question carried the description figure',
+        withFig === solves.length && solves.length === 3,
+        solves.map(function (s) { return s.q.slice(0, 26) + ' -> n=' + s.n; }).join('\n        '));
+
+  check('the figure was fetched ONCE for the whole quiz',
+        fetchCalls === 1, 'fetches=' + fetchCalls);
+
+  check('the description PROSE still rides along too',
+        solves.length > 0 && /48 teachers/.test(solves[0].ctx),
+        (solves[0] ? solves[0].ctx : '').slice(0, 80));
+
+  check('the formatting instruction in the description survives',
+        solves.length > 0 && /whole numbers/.test(solves[0].ctx),
+        (solves[0] ? solves[0].ctx : '').slice(0, 80));
+
+  const pass = results.filter(r => r.ok).length;
+  document.getElementById('log').innerHTML =
+    results.map(function (r) {
+      return '<span class="' + (r.ok ? 'pass' : 'fail') + '">' + (r.ok ? 'PASS' : 'FAIL') + '</span>  '
+           + r.n + (r.d ? '\n        ' + r.d : '');
+    }).join('\n')
+    + '\n\n<span class="' + (pass === results.length ? 'pass' : 'fail') + '">'
+    + pass + '/' + results.length + ' passed</span>';
+  window.__done = true;
+})();
+</script>
+</body>
+</html>
