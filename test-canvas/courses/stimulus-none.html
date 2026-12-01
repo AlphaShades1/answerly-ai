@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta name="robots" content="noindex, nofollow" /><meta charset="utf-8">
+  <title>Shared figure - Classic control</title>
+<style>
+  body{font-family:system-ui;margin:0;padding:20px;max-width:900px;background:#f5f5f5;color:#2d3b45}
+  .question_holder{margin-bottom:22px}
+  .question{background:#fff;border:1px solid #c7cdd1;border-radius:4px}
+  .question_name{background:#f5f5f5;border-bottom:1px solid #c7cdd1;padding:9px 16px;font-weight:700}
+  .question_text{padding:16px;line-height:1.6}
+  .answers{padding:0 16px 16px}
+  .answer{margin:6px 0;padding:7px 10px;display:flex;gap:10px}
+  .description{background:#fff;border:1px solid #c7cdd1;padding:14px 16px;margin-bottom:22px}
+  #log{position:fixed;right:8px;top:8px;width:470px;max-height:94vh;overflow:auto;
+       font-family:ui-monospace,monospace;font-size:11px;white-space:pre-wrap;
+       background:#111;color:#ddd;padding:10px;border-radius:6px;z-index:2147483646}
+  .pass{color:#4ade80}.fail{color:#f87171}
+</style>
+</head>
+<body>
+<h1>Classic control: an ordinary quiz, no figure anywhere</h1>
+<p>The change must be invisible here. No fetch, no image, and the message the
+content script emits must be the one it emitted before.</p>
+
+<div class="description user_content">
+  Answer all questions. Identify the adverb in each sentence.
+</div>
+
+<div class="question_holder">
+<div class="question text_only_question" id="question_0">
+  <div class="question_text">
+    Section B covers chapter 4. Read each sentence carefully before answering.
+  </div>
+</div>
+</div>
+
+<div class="question_holder">
+<div class="question display_question" id="question_1" data-question-type="multiple_choice_question">
+  <div class="question_name"><span>Question 1</span></div>
+  <div class="question_text">She quickly ran home. Which word is the adverb?</div>
+  <div class="answers">
+    <div class="answer"><input type="radio" name="q1"><label class="answer_label">She</label></div>
+    <div class="answer"><input type="radio" name="q1"><label class="answer_label">quickly</label></div>
+    <div class="answer"><input type="radio" name="q1"><label class="answer_label">ran</label></div>
+  </div>
+</div>
+</div>
+
+<div class="question_holder">
+<div class="question display_question" id="question_2" data-question-type="multiple_choice_question">
+  <div class="question_name"><span>Question 2</span></div>
+  <div class="question_text">He sang loudly. Which word is the adverb?</div>
+  <div class="answers">
+    <div class="answer"><input type="radio" name="q2"><label class="answer_label">He</label></div>
+    <div class="answer"><input type="radio" name="q2"><label class="answer_label">loudly</label></div>
+  </div>
+</div>
+</div>
+
+<div id="log">running...</div>
+
+<script>
+const solves = [];
+let fetchCalls = 0;
+const store = {
+  answerlySession: { code: 'ANS-TEST', token: 't' },
+  answerlyQuizActive: true,
+  answerlyQuizStealthActive: false,
+  answerlyScreenshotActive: false,
+  answerlyScreenshotStealthActive: false,
+};
+const changeListeners = [], msgListeners = [];
+window.chrome = {
+  runtime: {
+    lastError: null,
+    onMessage: { addListener(fn) { msgListeners.push(fn); } },
+    getURL: p => p,
+    sendMessage(msg, cb) {
+      if (msg.type === 'FETCH_IMAGE') { fetchCalls++; if (cb) setTimeout(function(){ cb({}); }, 5); return; }
+      if (msg.type === 'SOLVE_QUESTION') {
+        solves.push({
+          hasKey: 'stimulusImages' in msg,
+          n: Array.isArray(msg.stimulusImages) ? msg.stimulusImages.length : 0,
+          ctx: String(msg.quizContext || ''),
+          keys: Object.keys(msg).sort().join(','),
+        });
+        if (cb) setTimeout(function(){ cb({ answer: 'quickly' }); }, 5);
+        return;
+      }
+      if (cb) setTimeout(function(){ cb({ ok: true }); }, 5);
+    },
+  },
+  storage: {
+    local: {
+      get(keys, cb) { const l = Array.isArray(keys) ? keys : [keys]; const o = {};
+        l.forEach(k => { if (k in store && store[k] !== null) o[k] = store[k]; }); cb(o); },
+      set(obj, cb) { const ch = {};
+        Object.keys(obj).forEach(k => { ch[k] = { oldValue: store[k], newValue: obj[k] }; store[k] = obj[k]; });
+        changeListeners.forEach(fn => fn(ch, 'local')); if (cb) cb(); },
+      remove(keys, cb) { (Array.isArray(keys) ? keys : [keys]).forEach(k => delete store[k]); if (cb) cb(); },
+    },
+    onChanged: { addListener(fn) { changeListeners.push(fn); } },
+  },
+};
+const tick = ms => new Promise(r => setTimeout(r, ms));
+</script>
+
+<script>document.write('<scr'+'ipt src="/extension/content/quizSolver.js?t='+Date.now()+'"><\/scr'+'ipt>')</script>
+
+<script>
+const results = [];
+const check = (n, ok, d) => results.push({ n: n, ok: !!ok, d: d === undefined ? '' : String(d) });
+
+async function solve(qId) {
+  solves.length = 0;
+  const btn = document.querySelector('#' + qId + ' .answerly-btn');
+  if (!btn) return { error: 'no solve button on ' + qId };
+  btn.click();
+  for (let i = 0; i < 80 && !solves.length; i++) await tick(100);
+  return solves[0] || { error: 'no SOLVE_QUESTION from ' + qId };
+}
+
+(async () => {
+  await tick(3000);
+  const a = await solve('question_1');
+  check('a quiz with no figure still solves',
+        !a.error, a.error || 'ok');
+  check('no image is attached',
+        !a.error && a.n === 0, a.error || ('n=' + a.n));
+  check('NO network fetch happens on a quiz with no figure',
+        fetchCalls === 0, 'fetches=' + fetchCalls);
+  check('quizContext is unchanged by the refactor',
+        !a.error && /adverb/.test(a.ctx) && /chapter 4/.test(a.ctx), (a.ctx || '').slice(0, 90));
+
+  const b = await solve('question_2');
+  check('second question also solves with no figure',
+        !b.error && b.n === 0, b.error || ('n=' + b.n));
+  check('still no fetch after two questions',
+        fetchCalls === 0, 'fetches=' + fetchCalls);
+
+  const pass = results.filter(r => r.ok).length;
+  document.getElementById('log').innerHTML =
+    results.map(function (r) {
+      return '<span class="' + (r.ok ? 'pass' : 'fail') + '">' + (r.ok ? 'PASS' : 'FAIL') + '</span>  '
+           + r.n + (r.d ? '\n        ' + r.d : '');
+    }).join('\n')
+    + '\n\n<span class="' + (pass === results.length ? 'pass' : 'fail') + '">'
+    + pass + '/' + results.length + ' passed</span>';
+  window.__done = true;
+})();
+</script>
+</body>
+</html>

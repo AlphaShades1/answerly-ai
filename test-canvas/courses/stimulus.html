@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta name="robots" content="noindex, nofollow" /><meta charset="utf-8">
+  <title>Shared figure - Classic</title>
+<style>
+  body{font-family:system-ui;margin:0;padding:20px;max-width:900px;background:#f5f5f5;color:#2d3b45}
+  .question_holder{margin-bottom:22px}
+  .question{background:#fff;border:1px solid #c7cdd1;border-radius:4px}
+  .question_name{background:#f5f5f5;border-bottom:1px solid #c7cdd1;padding:9px 16px;font-weight:700}
+  .question_text{padding:16px;line-height:1.6}
+  .answers{padding:0 16px 16px}
+  .answer{margin:6px 0;padding:7px 10px;display:flex;gap:10px}
+  .description{background:#fff;border:1px solid #c7cdd1;padding:14px 16px;margin-bottom:22px}
+  #log{position:fixed;right:8px;top:8px;width:470px;max-height:94vh;overflow:auto;
+       font-family:ui-monospace,monospace;font-size:11px;white-space:pre-wrap;
+       background:#111;color:#ddd;padding:10px;border-radius:6px;z-index:2147483646}
+  .pass{color:#4ade80}.fail{color:#f87171}
+</style>
+</head>
+<body>
+<h1>Classic: a figure in the shared stimulus</h1>
+
+<!-- The quiz description: TEXT only. Proves extractQuizContext still reads the
+     description after findQuizDescEl() was factored out of it. -->
+<div class="description user_content">
+  Answer every question in this section. Time limit 30 minutes.
+  Express all answers as whole numbers.
+</div>
+
+<!-- THE STIMULUS: Canvas renders a "text (no question)" item for shared info.
+     The prose scrapes fine; the histogram is the part that never reached the
+     model, because extractQuizContext reads innerText. -->
+<div class="question_holder">
+<div class="question text_only_question" id="question_0">
+  <div class="question_name"><span>Spacer</span></div>
+  <div class="question_text">
+    XII. USE THE INFORMATION BELOW TO ANSWER PROBLEMS 36 &amp; 37.
+    A random sample of the annual salaries of 48 teachers in the Los Angeles area
+    was taken and the following histogram was created from the data.
+    <p><img id="thefigure" src="/test-canvas/courses/img/histogram.png" width="760" height="460" alt=""></p>
+  </div>
+</div>
+</div>
+
+<!-- A SECOND text_only block holding nothing but a 16x16 bullet. If the icon
+     filter works this contributes no image, so the count stays at 1. -->
+<div class="question_holder">
+<div class="question text_only_question" id="question_0b">
+  <div class="question_text">
+    Remember to show your working on every part of this section.
+    <img src="/test-canvas/courses/img/bullet.png" width="16" height="16" alt="">
+  </div>
+</div>
+</div>
+
+<div class="question_holder">
+<div class="question display_question" id="question_1" data-question-type="multiple_choice_question">
+  <div class="question_name"><span>Question 36</span></div>
+  <div class="question_text">Choose the statement that best describes the distribution.</div>
+  <div class="answers">
+    <div class="answer"><input type="radio" name="q1"><label class="answer_label">The distribution is skewed to the right</label></div>
+    <div class="answer"><input type="radio" name="q1"><label class="answer_label">The distribution is both mound-shaped and symmetric</label></div>
+    <div class="answer"><input type="radio" name="q1"><label class="answer_label">The distribution is skewed to the left</label></div>
+    <div class="answer"><input type="radio" name="q1"><label class="answer_label">The distribution is bimodal</label></div>
+  </div>
+</div>
+</div>
+
+<div class="question_holder">
+<div class="question display_question" id="question_2" data-question-type="multiple_choice_question">
+  <div class="question_name"><span>Question 37</span></div>
+  <div class="question_text">How many teachers earned between 40 and 50 thousand?</div>
+  <div class="answers">
+    <div class="answer"><input type="radio" name="q2"><label class="answer_label">4</label></div>
+    <div class="answer"><input type="radio" name="q2"><label class="answer_label">9</label></div>
+    <div class="answer"><input type="radio" name="q2"><label class="answer_label">6</label></div>
+  </div>
+</div>
+</div>
+
+<div id="log">running...</div>
+
+<script>
+// Every SOLVE_QUESTION the content script emits, recorded exactly as sent.
+const solves = [];
+let   fetchCalls = 0;
+
+const store = {
+  answerlySession: { code: 'ANS-TEST', token: 't' },
+  answerlyQuizActive: true,
+  answerlyQuizStealthActive: false,
+  answerlyScreenshotActive: false,
+  answerlyScreenshotStealthActive: false,
+};
+const changeListeners = [], msgListeners = [];
+window.chrome = {
+  runtime: {
+    lastError: null,
+    onMessage: { addListener(fn) { msgListeners.push(fn); } },
+    getURL: p => p,
+    sendMessage(msg, cb) {
+      if (msg.type === 'FETCH_IMAGE') {
+        fetchCalls++;
+        // A 2x2 red PNG - distinct from anything the page could draw, so an
+        // assertion can tell the worker path from the canvas fallback.
+        var WORKER_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFUlEQVR4nGP8z4AATAxQxhAXAAQYABKgARH7+VHhAAAAAElFTkSuQmCC';
+        if (cb) setTimeout(function () { cb({ dataUrl: WORKER_PNG }); }, 5);
+        return;
+      }
+      if (msg.type === 'SOLVE_QUESTION') {
+        solves.push({
+          q: String(msg.question || '').slice(0, 44),
+          hasKey: 'stimulusImages' in msg,
+          n: Array.isArray(msg.stimulusImages) ? msg.stimulusImages.length : 0,
+          imgs: Array.isArray(msg.stimulusImages) ? msg.stimulusImages.slice() : [],
+          ctx: String(msg.quizContext || ''),
+        });
+        if (cb) setTimeout(function () { cb({ answer: 'The distribution is bimodal' }); }, 5);
+        return;
+      }
+      if (cb) setTimeout(function () { cb({ ok: true }); }, 5);
+    },
+  },
+  storage: {
+    local: {
+      get(keys, cb) { const l = Array.isArray(keys) ? keys : [keys]; const o = {};
+        l.forEach(k => { if (k in store && store[k] !== null) o[k] = store[k]; }); cb(o); },
+      set(obj, cb) { const ch = {};
+        Object.keys(obj).forEach(k => { ch[k] = { oldValue: store[k], newValue: obj[k] }; store[k] = obj[k]; });
+        changeListeners.forEach(fn => fn(ch, 'local')); if (cb) cb(); },
+      remove(keys, cb) { (Array.isArray(keys) ? keys : [keys]).forEach(k => delete store[k]); if (cb) cb(); },
+    },
+    onChanged: { addListener(fn) { changeListeners.push(fn); } },
+  },
+};
+const tick = ms => new Promise(r => setTimeout(r, ms));
+</script>
+
+<script>document.write('<scr'+'ipt src="/extension/content/quizSolver.js?t='+Date.now()+'"><\/scr'+'ipt>')</script>
+
+<script>
+const results = [];
+const check = (n, ok, d) => results.push({ n: n, ok: !!ok, d: d === undefined ? '' : String(d) });
+
+async function solve(qId) {
+  solves.length = 0;
+  const btn = document.querySelector('#' + qId + ' .answerly-btn');
+  if (!btn) return { error: 'no solve button on ' + qId };
+  btn.click();
+  for (let i = 0; i < 80 && !solves.length; i++) await tick(100);
+  return solves[0] || { error: 'no SOLVE_QUESTION from ' + qId };
+}
+
+(async () => {
+  await tick(3000);
+
+  const btns = document.querySelectorAll('.answerly-btn').length;
+  check('buttons injected on the real questions', btns >= 2, 'found ' + btns);
+
+  // --- THE FIX ------------------------------------------------------------
+  const a = await solve('question_1');
+  check('Q36 carries the shared figure',
+        !a.error && a.n === 1, a.error || ('n=' + a.n + ' hasKey=' + a.hasKey));
+  check('the figure arrived as a real image payload',
+        !a.error && a.imgs[0] && a.imgs[0].indexOf('data:image/') === 0,
+        a.error || String(a.imgs[0]).slice(0, 30));
+
+  // --- an icon must NOT count as a figure ---------------------------------
+  check('a 16x16 bullet in a second stimulus block is NOT sent',
+        !a.error && a.n === 1, 'n=' + a.n + '  (2 would mean the icon was sent)');
+
+  // --- the text path must be untouched ------------------------------------
+  check('quizContext still carries the stimulus PROSE',
+        !a.error && /48 teachers/.test(a.ctx), (a.ctx || '').slice(0, 80));
+  check('quizContext still carries the quiz DESCRIPTION (refactor intact)',
+        !a.error && /whole numbers/.test(a.ctx), (a.ctx || '').slice(0, 80));
+  check('admin text is still stripped from quizContext',
+        !a.error && !/Time limit 30/i.test(a.ctx), (a.ctx || '').slice(0, 80));
+
+  // --- every question under the stimulus gets it, without re-fetching -----
+  const fetchesAfterFirst = fetchCalls;
+  const b = await solve('question_2');
+  check('Q37 gets the same figure',
+        !b.error && b.n === 1, b.error || ('n=' + b.n));
+  check('the figure is fetched ONCE per page, not once per question',
+        fetchCalls === fetchesAfterFirst, 'fetches total=' + fetchCalls);
+
+  const pass = results.filter(r => r.ok).length;
+  document.getElementById('log').innerHTML =
+    results.map(function (r) {
+      return '<span class="' + (r.ok ? 'pass' : 'fail') + '">' + (r.ok ? 'PASS' : 'FAIL') + '</span>  '
+           + r.n + (r.d ? '\n        ' + r.d : '');
+    }).join('\n')
+    + '\n\n<span class="' + (pass === results.length ? 'pass' : 'fail') + '">'
+    + pass + '/' + results.length + ' passed</span>';
+  window.__done = true;
+  window.__results = results;
+})();
+</script>
+</body>
+</html>

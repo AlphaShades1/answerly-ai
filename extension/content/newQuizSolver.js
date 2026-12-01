@@ -925,6 +925,21 @@ window.__answerlyNQSolverLoaded = true;
   }
 
   function sendSolve(msg, cb, attempt) {
+    // A shared figure has to be fetched and rasterised, which is async, so the
+    // send waits on it. A quiz with no figure resolves to an empty array with
+    // no network call and is sent exactly as before.
+    if (msg && msg.type === 'SOLVE_QUESTION' && !('stimulusImages' in msg)) {
+      msg.stimulusImages = [];            // claim the slot so a retry skips this
+      getNQStimulusImages().then((imgs) => {
+        if (imgs && imgs.length) msg.stimulusImages = imgs;
+        dispatchSolve(msg, cb, attempt);
+      });
+      return;
+    }
+    dispatchSolve(msg, cb, attempt);
+  }
+
+  function dispatchSolve(msg, cb, attempt) {
     attempt = attempt || 1;
     // Attach the quiz's own description / shared stimulus on the FIRST send only
     // (retries reuse the same msg object, which already carries it). Purely
@@ -1283,6 +1298,141 @@ window.__answerlyNQSolverLoaded = true;
     if (nqContextCache) return nqContextCache;
     try { nqContextCache = extractNQQuizContext(); } catch { nqContextCache = ''; }
     return nqContextCache;
+  }
+
+  // -- Shared figure ----------------------------------------------------------
+  // The New Quizzes counterpart of the shared-figure code in quizSolver.js. Same
+  // problem, same fix: extractNQQuizContext carries the stimulus BLOCK, but it
+  // reads innerText, so a chart or table rendered as a picture arrives as
+  // nothing and the question is answered blind.
+  //
+  // Hosts are found by the same one fact the text extractor keys off - a
+  // .user_content that is NOT inside an sdk-item-wrapper is not a question - but
+  // WITHOUT its length > 25 text gate: a block holding only a histogram has no
+  // text at all, and that is precisely the block being looked for here.
+  const NQ_STIMULUS_MAX_IMAGES = 2;
+  const NQ_STIMULUS_MAX_DIM    = 1400;
+  const NQ_STIMULUS_MIN_DIM    = 80;
+
+  function nqStimulusHosts() {
+    const hosts = [];
+    if (!isNQPage()) return hosts;
+    document.querySelectorAll('.user_content').forEach(el => {
+      if (el.closest('[data-automation="sdk-item-wrapper"]')) return;  // a question
+      if (el.closest('.answerly-nq-hint-area')) return;                // our own UI
+      if (hosts.some(h => h.contains(el))) return;
+      hosts.push(el);
+    });
+    return hosts;
+  }
+
+  function nqStimulusMediaIn(host) {
+    const out = [];
+    try {
+      host.querySelectorAll('img, canvas').forEach(el => {
+        if (el.tagName === 'IMG') {
+          if (!el.getAttribute('src')) return;
+          if (nqImageIsDecorative(el)) return;
+        }
+        const w = el.naturalWidth || el.width || 0;
+        const h = el.naturalHeight || el.height || 0;
+        if (w && h && (w < NQ_STIMULUS_MIN_DIM || h < NQ_STIMULUS_MIN_DIM)) return;
+        out.push(el);
+      });
+    } catch { /* detached host */ }
+    return out;
+  }
+
+  function nqDrawElToDataUrl(el) {
+    try {
+      const w = el.naturalWidth || el.width || 0;
+      const h = el.naturalHeight || el.height || 0;
+      if (!w || !h) return null;
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      c.getContext('2d').drawImage(el, 0, 0);
+      return c.toDataURL('image/png');
+    } catch { return null; }
+  }
+
+  function nqShrinkDataUrl(dataUrl) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const longEdge = Math.max(img.naturalWidth, img.naturalHeight);
+          if (!longEdge || longEdge <= NQ_STIMULUS_MAX_DIM) { resolve(dataUrl); return; }
+          const scale = NQ_STIMULUS_MAX_DIM / longEdge;
+          const c = document.createElement('canvas');
+          c.width  = Math.max(1, Math.round(img.naturalWidth  * scale));
+          c.height = Math.max(1, Math.round(img.naturalHeight * scale));
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          resolve(c.toDataURL('image/png'));
+        } catch { resolve(dataUrl); }
+      };
+      img.onerror = () => resolve(dataUrl);
+      img.src = dataUrl;
+    });
+  }
+
+  function nqMediaToDataUrl(el) {
+    return new Promise((resolve) => {
+      if (el.tagName === 'CANVAS') { resolve(nqDrawElToDataUrl(el)); return; }
+      let src = '';
+      try { src = el.currentSrc || el.getAttribute('src') || ''; } catch {}
+      if (!src) { resolve(null); return; }
+      if (/^blob:/i.test(src)) { resolve(nqDrawElToDataUrl(el)); return; }
+      let settled = false;
+      const fallBack = () => { if (!settled) { settled = true; resolve(nqDrawElToDataUrl(el)); } };
+      const timer = setTimeout(fallBack, 8000);
+      let abs = src;
+      try { abs = new URL(src, location.href).href; } catch {}
+      try {
+        chrome.runtime.sendMessage({ type: 'FETCH_IMAGE', url: abs }, (resp) => {
+          if (settled) return;
+          clearTimeout(timer);
+          if (chrome.runtime.lastError || !resp || !resp.dataUrl) { fallBack(); return; }
+          settled = true;
+          resolve(resp.dataUrl);
+        });
+      } catch { clearTimeout(timer); fallBack(); }
+    });
+  }
+
+  // Only a SUCCESSFUL read is cached, for the same reason nqContextCache is:
+  // New Quizzes is React and the stimulus can mount after the first question,
+  // so caching an empty result would lock the miss in for the whole attempt.
+  // Re-running costs nothing when there is no figure - the host scan finds no
+  // media and never reaches a fetch.
+  let nqStimulusCache   = null;
+  let nqStimulusInFlight = null;
+  function getNQStimulusImages() {
+    if (nqStimulusCache && nqStimulusCache.length) return Promise.resolve(nqStimulusCache);
+    if (nqStimulusInFlight) return nqStimulusInFlight;
+    nqStimulusInFlight = (async () => {
+      const els = [];
+      for (const host of nqStimulusHosts()) {
+        for (const el of nqStimulusMediaIn(host)) {
+          if (els.length >= NQ_STIMULUS_MAX_IMAGES) break;
+          els.push(el);
+        }
+        if (els.length >= NQ_STIMULUS_MAX_IMAGES) break;
+      }
+      const outs = [];
+      for (const el of els) {
+        let url = null;
+        try { url = await nqMediaToDataUrl(el); } catch {}
+        if (!url) continue;
+        try { url = await nqShrinkDataUrl(url); } catch {}
+        if (url) outs.push(url);
+      }
+      return outs;
+    })().catch(() => []).then((outs) => {
+      if (outs.length) nqStimulusCache = outs;
+      nqStimulusInFlight = null;
+      return outs;
+    });
+    return nqStimulusInFlight;
   }
 
   function extractNQQuizContext() {

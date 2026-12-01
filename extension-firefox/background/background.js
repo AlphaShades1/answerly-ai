@@ -293,6 +293,42 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
 
     // Content script requests a screenshot capture
+    // A shared figure on a quiz page is often served from a different origin
+    // than the page (Canvas puts uploads on its own file host), which taints a
+    // page canvas and makes toDataURL throw. The worker holds <all_urls>, so it
+    // can fetch the bytes directly. Cookies go with it because a Canvas file
+    // URL is session-protected and returns a login page otherwise.
+    //
+    // Deliberately quiet: a figure that cannot be fetched must leave the solve
+    // exactly as it was, so every failure path answers with no dataUrl and the
+    // content script falls back to drawing the element itself.
+    case 'FETCH_IMAGE': {
+      (async () => {
+        try {
+          const url = String(message.url || '');
+          if (!/^https?:/i.test(url) && !/^data:image\//i.test(url)) { sendResponse({}); return; }
+          const ctl = new AbortController();
+          const kill = setTimeout(() => ctl.abort(), 10000);
+          const r = await fetch(url, { credentials: 'include', signal: ctl.signal });
+          clearTimeout(kill);
+          if (!r.ok) { sendResponse({}); return; }
+          const type = (r.headers.get('content-type') || '').toLowerCase();
+          if (!type.startsWith('image/')) { sendResponse({}); return; }
+          const buf = await r.arrayBuffer();
+          // 12 MB of source art is already far past anything a quiz figure
+          // needs, and the content script shrinks it before it is sent.
+          if (buf.byteLength > 12 * 1024 * 1024) { sendResponse({}); return; }
+          let bin = '';
+          const bytes = new Uint8Array(buf);
+          for (let i = 0; i < bytes.length; i += 0x8000) {
+            bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+          }
+          sendResponse({ dataUrl: `data:${type.split(';')[0]};base64,${btoa(bin)}` });
+        } catch { sendResponse({}); }
+      })();
+      return true;
+    }
+
     case 'CAPTURE_SCREENSHOT': {
       const tabId = sender.tab?.id;
       if (!tabId) {
@@ -358,7 +394,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
               'Content-Type': 'application/json',
               'Authorization': `Bearer ${token}`,
             },
-            body: JSON.stringify({ question: message.question, options: message.options, blankContext: message.blankContext, isMultiSelect: message.isMultiSelect, blankCount: message.blankCount, fileContext, notesContext, quizTitle: message.quizTitle, relatedQuestions: message.relatedQuestions }),
+            body: JSON.stringify({ question: message.question, options: message.options, blankContext: message.blankContext, isMultiSelect: message.isMultiSelect, blankCount: message.blankCount, fileContext, notesContext, quizTitle: message.quizTitle, relatedQuestions: message.relatedQuestions, ...(Array.isArray(message.stimulusImages) && message.stimulusImages.length ? { stimulusImages: message.stimulusImages } : {}) }),
           });
           const data = await res.json();
           if (!res.ok) {

@@ -446,6 +446,171 @@ window.__answerlyQuizSolverLoaded = true;
     return quizContextCache;
   }
 
+  // -- Shared figure ----------------------------------------------------------
+  // A quiz often renders a chart, table or diagram ABOVE a run of questions that
+  // all refer back to it ("use the information below to answer 36 & 37").
+  // extractQuizContext already carries that block, but it reads innerText and a
+  // histogram has none - so the question reached the model complete except for
+  // the one thing that answers it, and the model answered anyway. Measured on
+  // the real question a student sent in: 0/6 without the picture (confidently
+  // "skewed to the right" every single time), 6/6 with it.
+  //
+  // Page-level, exactly like quizContext, and read from the same blocks: a
+  // figure is attached to every question the surrounding text is attached to.
+  const STIMULUS_MAX_IMAGES = 2;
+  const STIMULUS_MAX_DIM    = 1400;   // long edge, to bound tokens and cost
+  const STIMULUS_MIN_DIM    = 80;     // smaller than this is an icon, not a figure
+
+  function stimulusHosts() {
+    const hosts = [];
+    const desc = findQuizDescEl();
+    if (desc) hosts.push(desc);
+    document.querySelectorAll('.question.text_only_question').forEach(q => hosts.push(q));
+    return hosts;
+  }
+
+  // imageIsDecorative() already rejects images KNOWN to be small. The floor here
+  // is the same idea with the sizes this path can see, so a course banner or a
+  // bullet icon sitting in the instructions is never mistaken for the figure.
+  // A size of 0 means "not loaded yet" on a lazy image and must NOT disqualify
+  // it: the fetch below works from the URL and never needs it to have rendered.
+  function stimulusMediaIn(host) {
+    const out = [];
+    try {
+      host.querySelectorAll('img, canvas').forEach(el => {
+        if (el.tagName === 'IMG') {
+          if (!el.getAttribute('src')) return;
+          if (imageIsDecorative(el)) return;
+        }
+        const w = el.naturalWidth || el.width || 0;
+        const h = el.naturalHeight || el.height || 0;
+        if (w && h && (w < STIMULUS_MIN_DIM || h < STIMULUS_MIN_DIM)) return;
+        out.push(el);
+      });
+    } catch { /* detached host */ }
+    return out;
+  }
+
+  // Draw an element straight onto a canvas. Returns null when the canvas is
+  // tainted by a cross-origin image, which is exactly when the worker fetch
+  // below is needed instead.
+  function drawElToDataUrl(el) {
+    try {
+      const w = el.naturalWidth || el.width || 0;
+      const h = el.naturalHeight || el.height || 0;
+      if (!w || !h) return null;
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      c.getContext('2d').drawImage(el, 0, 0);
+      return c.toDataURL('image/png');
+    } catch { return null; }
+  }
+
+  function shrinkDataUrl(dataUrl) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const longEdge = Math.max(img.naturalWidth, img.naturalHeight);
+          if (!longEdge || longEdge <= STIMULUS_MAX_DIM) { resolve(dataUrl); return; }
+          const scale = STIMULUS_MAX_DIM / longEdge;
+          const c = document.createElement('canvas');
+          c.width  = Math.max(1, Math.round(img.naturalWidth  * scale));
+          c.height = Math.max(1, Math.round(img.naturalHeight * scale));
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          resolve(c.toDataURL('image/png'));
+        } catch { resolve(dataUrl); }
+      };
+      img.onerror = () => resolve(dataUrl);
+      img.src = dataUrl;
+    });
+  }
+
+  function mediaToDataUrl(el) {
+    return new Promise((resolve) => {
+      if (el.tagName === 'CANVAS') { resolve(drawElToDataUrl(el)); return; }
+      let src = '';
+      try { src = el.currentSrc || el.getAttribute('src') || ''; } catch {}
+      if (!src) { resolve(null); return; }
+      // A blob: URL belongs to this page and the worker cannot fetch it, so it
+      // goes through the canvas. Everything else goes to the worker: it holds
+      // <all_urls>, so a cross-origin Canvas upload that would taint a page
+      // canvas still comes back, and at full resolution.
+      if (/^blob:/i.test(src)) { resolve(drawElToDataUrl(el)); return; }
+      let settled = false;
+      const fallBack = () => { if (!settled) { settled = true; resolve(drawElToDataUrl(el)); } };
+      const timer = setTimeout(fallBack, 8000);
+      let abs = src;
+      try { abs = new URL(src, location.href).href; } catch {}
+      try {
+        chrome.runtime.sendMessage({ type: 'FETCH_IMAGE', url: abs }, (resp) => {
+          if (settled) return;
+          clearTimeout(timer);
+          if (chrome.runtime.lastError || !resp || !resp.dataUrl) { fallBack(); return; }
+          settled = true;
+          resolve(resp.dataUrl);
+        });
+      } catch { clearTimeout(timer); fallBack(); }
+    });
+  }
+
+  // Resolved at most once per page. Never rejects - a figure that cannot be
+  // read must leave the solve exactly as it was, never break it.
+  let stimulusPromise = null;
+  function getStimulusImages() {
+    if (!stimulusPromise) {
+      stimulusPromise = (async () => {
+        const els = [];
+        for (const host of stimulusHosts()) {
+          for (const el of stimulusMediaIn(host)) {
+            if (els.length >= STIMULUS_MAX_IMAGES) break;
+            els.push(el);
+          }
+          if (els.length >= STIMULUS_MAX_IMAGES) break;
+        }
+        const outs = [];
+        for (const el of els) {
+          let url = null;
+          try { url = await mediaToDataUrl(el); } catch {}
+          if (!url) continue;
+          try { url = await shrinkDataUrl(url); } catch {}
+          if (url) outs.push(url);
+        }
+        return outs;
+      })().catch(() => []);
+    }
+    return stimulusPromise;
+  }
+
+  // The quiz description element, or null. Lifted out of extractQuizContext so
+  // the shared-figure code below asks the SAME question about the SAME element -
+  // two copies of this selector list would drift, and the figure would end up
+  // being read from a different block than the text.
+  const QUIZ_DESC_SELECTORS = [
+    '#quiz_instructions', '.quiz-instructions', '.quiz_description',
+    '.description.user_content', '.description', '[data-region="quiz_description"]',
+    '#quiz_show .user_content', '.quiz-header .user_content',
+  ];
+  function findQuizDescEl() {
+    for (const sel of QUIZ_DESC_SELECTORS) {
+      const el = document.querySelector(sel);
+      if (el && !el.closest('.question') && (el.innerText || '').trim().length > 15) return el;
+    }
+    // Heuristic fallback: the first substantial .user_content / .description block
+    // that is NOT part of a question and sits ABOVE the first question — which is
+    // exactly where Canvas renders the quiz instructions, whatever it classes it.
+    const firstQ = document.querySelector('.question.display_question, .question_holder, .question');
+    const blocks = document.querySelectorAll('.user_content, .description, [class*="instructions"]');
+    for (const el of blocks) {
+      if (el.closest('.question')) continue;
+      if ((el.innerText || '').trim().length < 15) continue;
+      const above = !firstQ ||
+        (firstQ.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING);
+      if (above) return el;
+    }
+    return null;
+  }
+
   function extractQuizContext() {
     const parts = [];
 
@@ -456,32 +621,7 @@ window.__answerlyQuizSolverLoaded = true;
     //    scores near random. So try the known Canvas containers first, then fall
     //    back to a structural heuristic so a class name we didn't predict can't
     //    make us miss it.
-    const descSelectors = [
-      '#quiz_instructions', '.quiz-instructions', '.quiz_description',
-      '.description.user_content', '.description', '[data-region="quiz_description"]',
-      '#quiz_show .user_content', '.quiz-header .user_content',
-    ];
-    let descEl = null;
-    for (const sel of descSelectors) {
-      const el = document.querySelector(sel);
-      if (el && !el.closest('.question') && (el.innerText || '').trim().length > 15) {
-        descEl = el; break;
-      }
-    }
-    // Heuristic fallback: the first substantial .user_content / .description block
-    // that is NOT part of a question and sits ABOVE the first question — which is
-    // exactly where Canvas renders the quiz instructions, whatever it classes it.
-    if (!descEl) {
-      const firstQ = document.querySelector('.question.display_question, .question_holder, .question');
-      const blocks = document.querySelectorAll('.user_content, .description, [class*="instructions"]');
-      for (const el of blocks) {
-        if (el.closest('.question')) continue;
-        if ((el.innerText || '').trim().length < 15) continue;
-        const above = !firstQ ||
-          (firstQ.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING);
-        if (above) { descEl = el; break; }
-      }
-    }
+    const descEl = findQuizDescEl();
     if (descEl) parts.push((descEl.innerText || '').trim());
 
     // 2. Shared reading passages: Canvas "text (no question)" items render as a
@@ -796,6 +936,22 @@ window.__answerlyQuizSolverLoaded = true;
   }
 
   function sendSolve(msg, cb, attempt) {
+    // A shared figure has to be fetched and rasterised, which is async, so the
+    // send waits on it. Resolved once per page and cached, so only the first
+    // question pays, every later one resolves in a microtask, and a quiz with
+    // no figure waits on an empty array and is sent exactly as before.
+    if (msg && msg.type === 'SOLVE_QUESTION' && !('stimulusImages' in msg)) {
+      msg.stimulusImages = [];            // claim the slot so a retry skips this
+      getStimulusImages().then((imgs) => {
+        if (imgs && imgs.length) msg.stimulusImages = imgs;
+        dispatchSolve(msg, cb, attempt);
+      });
+      return;
+    }
+    dispatchSolve(msg, cb, attempt);
+  }
+
+  function dispatchSolve(msg, cb, attempt) {
     attempt = attempt || 1;
     // Attach the quiz's own description / shared reading as extra context on the
     // FIRST send only (retries reuse the same msg object, which already has it).

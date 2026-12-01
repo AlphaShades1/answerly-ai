@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta name="robots" content="noindex, nofollow" /><meta charset="utf-8">
+  <title>Shared figure - New Quizzes</title>
+<style>
+  body{font-family:system-ui;margin:0;padding:20px;max-width:900px;background:#f5f5f5;color:#2d3b45}
+  [data-automation="sdk-item-wrapper"]{background:#fff;border:1px solid #cbd;margin:14px 0;padding:10px;border-radius:4px}
+  .stimulus{background:#fff;border:1px solid #c7cdd1;padding:14px 16px;margin-bottom:18px}
+  label{display:block;margin:5px 0}
+  #log{position:fixed;right:8px;top:8px;width:470px;max-height:94vh;overflow:auto;
+       font-family:ui-monospace,monospace;font-size:11px;white-space:pre-wrap;
+       background:#111;color:#ddd;padding:10px;border-radius:6px;z-index:2147483646}
+  .pass{color:#4ade80}.fail{color:#f87171}
+</style>
+</head>
+<body>
+<h1>New Quizzes: a figure in the shared stimulus</h1>
+
+<!-- Phase 1 starts with NO stimulus block on the page at all. The figure is
+     mounted later, the way React actually mounts it - which is why the NQ
+     cache must never cache an empty result. -->
+<div id="stimulus-slot"></div>
+
+<div id="qwrap"></div>
+
+<div id="log">running...</div>
+
+<script>
+// Two questions, built the way New Quizzes builds them.
+const QS = [
+  { id: 'nq1', q: 'Choose the statement that best describes the distribution.',
+    opts: ['skewed to the right', 'mound-shaped and symmetric', 'skewed to the left', 'bimodal'] },
+  { id: 'nq2', q: 'How many teachers earned between 40 and 50 thousand?',
+    opts: ['4', '9', '6'] },
+  // nq3 exists only to be ignored: its picture lives INSIDE the wrapper, so it
+  // belongs to that question and must never be collected as a shared stimulus.
+  { id: 'nq3', q: 'Which diagram shows the larger spread?', opts: ['Left', 'Right'], ownImage: true },
+  { id: 'nq4', q: 'What is the total number of teachers sampled?', opts: ['40', '48', '52'] },
+];
+document.getElementById('qwrap').innerHTML = QS.map(function (b, i) {
+  // Markup copied from nqfull.html, which is the shape New Quizzes actually
+  // renders: a real <input> per choice, inside the label. A role="radio" span
+  // with no input reads as unanswerable and the engine sends the question to
+  // the camera instead - which is correct behaviour, and cost me a false
+  // failure here before I matched the real markup.
+  return '<div data-automation="sdk-item-wrapper" data-id="' + b.id + '">'
+    + '<div data-automation="sdk-position-box-text">Question ' + (i + 1) + '</div>'
+    + '<div data-automation="sdk-interaction-type-name-div">Multiple Choice</div>'
+    + '<div tabindex="-1"><div class="user_content enhanced"><p>' + b.q + '</p>'
+    + (b.ownImage ? '<img src="/test-canvas/courses/img/figure2.png" width="420" height="300" alt="">' : '')
+    + '</div></div>'
+    + '<div role="radiogroup">' + b.opts.map(function (o) {
+        return '<label style="display:block"><input type="radio" name="' + b.id + '">'
+             + '<span class="user_content enhanced">' + o + '</span></label>';
+      }).join('') + '</div>'
+    + '</div>';
+}).join('');
+
+const STIMULUS_HTML =
+  '<div class="stimulus user_content enhanced">'
+  + 'XII. USE THE INFORMATION BELOW TO ANSWER PROBLEMS 36 &amp; 37. A random sample of the '
+  + 'annual salaries of 48 teachers in the Los Angeles area was taken and the following '
+  + 'histogram was created from the data.'
+  + '<p><img id="thefigure" src="/test-canvas/courses/img/histogram.png" width="760" height="460" alt=""></p>'
+  + '</div>';
+
+const solves = [];
+let fetchCalls = 0;
+const store = {
+  answerlySession: { code: 'ANS-TEST', token: 't' },
+  answerlyQuizActive: true,
+  answerlyQuizStealthActive: false,
+  answerlyScreenshotActive: false,
+  answerlyScreenshotStealthActive: false,
+  answerlyStealthKeybind: { enabled: true, key: 'q' },
+  answerlyTheme_ANS_TEST: null,
+};
+const changeListeners = [], msgListeners = [];
+window.chrome = {
+  runtime: {
+    lastError: null,
+    onMessage: { addListener(fn) { msgListeners.push(fn); } },
+    getURL: p => p,
+    sendMessage(msg, cb) {
+      if (msg.type === 'FETCH_IMAGE') {
+        fetchCalls++;
+        var WORKER_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFUlEQVR4nGP8z4AATAxQxhAXAAQYABKgARH7+VHhAAAAAElFTkSuQmCC';
+        if (cb) setTimeout(function () { cb({ dataUrl: WORKER_PNG, url: msg.url }); }, 5);
+        return;
+      }
+      if (msg.type === 'SOLVE_QUESTION') {
+        solves.push({
+          q: String(msg.question || '').slice(0, 44),
+          hasKey: 'stimulusImages' in msg,
+          n: Array.isArray(msg.stimulusImages) ? msg.stimulusImages.length : 0,
+          ctx: String(msg.quizContext || ''),
+        });
+        if (cb) setTimeout(function () { cb({ answer: 'bimodal' }); }, 5);
+        return;
+      }
+      if (cb) setTimeout(function () { cb({ ok: true }); }, 5);
+    },
+  },
+  storage: {
+    local: {
+      get(keys, cb) { const l = Array.isArray(keys) ? keys : [keys]; const o = {};
+        l.forEach(k => { if (k in store && store[k] !== null) o[k] = store[k]; }); cb(o); },
+      set(obj, cb) { const ch = {};
+        Object.keys(obj).forEach(k => { ch[k] = { oldValue: store[k], newValue: obj[k] }; store[k] = obj[k]; });
+        changeListeners.forEach(fn => fn(ch, 'local')); if (cb) cb(); },
+      remove(keys, cb) { (Array.isArray(keys) ? keys : [keys]).forEach(k => delete store[k]); if (cb) cb(); },
+    },
+    onChanged: { addListener(fn) { changeListeners.push(fn); } },
+  },
+};
+const tick = ms => new Promise(r => setTimeout(r, ms));
+</script>
+
+<script>document.write('<scr'+'ipt src="/extension/content/newQuizSolver.js?t='+Date.now()+'"><\/scr'+'ipt>')</script>
+
+<script>
+const results = [];
+const check = (n, ok, d) => results.push({ n: n, ok: !!ok, d: d === undefined ? '' : String(d) });
+
+async function solve(id) {
+  solves.length = 0;
+  const wrap = document.querySelector('[data-id="' + id + '"]');
+  if (!wrap) return { error: 'no wrapper ' + id };
+  const btn = wrap.querySelector('.answerly-nq-btn');
+  if (!btn) return { error: 'no solve button on ' + id };
+  btn.click();
+  for (let i = 0; i < 45 && !solves.length; i++) await tick(100);
+  return solves[0] || { error: 'no SOLVE_QUESTION from ' + id };
+}
+
+(async () => {
+  await tick(3500);
+
+  const btns = document.querySelectorAll('.answerly-nq-btn').length;
+  check('NQ buttons injected', btns >= 2, 'found ' + btns);
+  check('the scenario is really set up: nq3 carries a picture inside its wrapper',
+        !!document.querySelector('[data-id="nq3"] img'), 'nq3 has an in-wrapper image');
+
+  // --- PHASE 1: no stimulus on the page yet ------------------------------
+  const a = await solve('nq1');
+  check('with no stimulus block, no figure is attached',
+        !a.error && a.n === 0, a.error || ('n=' + a.n));
+  check("a picture INSIDE the question's own wrapper is NOT a shared stimulus",
+        !a.error && a.n === 0, a.error || ('n=' + a.n + ' - nq1 has its own img'));
+  check('no fetch while there is no stimulus',
+        fetchCalls === 0, 'fetches=' + fetchCalls);
+
+  // --- PHASE 2: React mounts the stimulus late ---------------------------
+  document.getElementById('stimulus-slot').innerHTML = STIMULUS_HTML;
+  await tick(1200);
+
+  const b = await solve('nq2');
+  check('a stimulus that mounts LATE is still picked up (no empty-cache lock-in)',
+        !b.error && b.n === 1, b.error || ('n=' + b.n));
+  check('the late stimulus prose reaches quizContext too',
+        !b.error && /48 teachers/.test(b.ctx), (b.ctx || '').slice(0, 80));
+
+  // --- cached from here on ------------------------------------------------
+  const before = fetchCalls;
+  const c = await solve('nq4');
+  check('a second question also gets the figure',
+        !c.error && c.n === 1, c.error || ('n=' + c.n));
+  check('a successful read is cached - no second fetch',
+        fetchCalls === before, 'fetches=' + fetchCalls + ' (was ' + before + ')');
+
+  const pass = results.filter(r => r.ok).length;
+  document.getElementById('log').innerHTML =
+    results.map(function (r) {
+      return '<span class="' + (r.ok ? 'pass' : 'fail') + '">' + (r.ok ? 'PASS' : 'FAIL') + '</span>  '
+           + r.n + (r.d ? '\n        ' + r.d : '');
+    }).join('\n')
+    + '\n\n<span class="' + (pass === results.length ? 'pass' : 'fail') + '">'
+    + pass + '/' + results.length + ' passed</span>';
+  window.__done = true;
+})();
+</script>
+</body>
+</html>
