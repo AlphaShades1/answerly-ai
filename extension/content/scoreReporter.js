@@ -452,10 +452,49 @@
     try { return el.offsetWidth <= 1 || el.offsetHeight <= 1; } catch (e) { return false; }
   }
 
-  // The block belonging to one label is the largest ancestor that still holds
-  // exactly ONE label. Going further up swallows the neighbouring options, and
-  // on fill-in-the-blank the rest of the sentence with them.
-  function nqBlockFor(marker, qEl) {
+  // Strip the label by length rather than by a built regex - the label is page
+  // text and would otherwise need escaping.
+  function nqStripLabel(whole, label) {
+    var body = String(whole || '');
+    if (label && body.toLowerCase().indexOf(String(label).toLowerCase()) === 0) {
+      body = body.slice(String(label).length);
+    }
+    return body.replace(/\s+/g, ' ').trim();
+  }
+
+  function nqElementChildCount(el) {
+    try { return el.children ? el.children.length : 0; } catch (e) { return 0; }
+  }
+
+  // The block belonging to one label. Stopping only at the next LABEL was not
+  // enough: unselected options carry no label of their own, only a ", Not
+  // Selected" tail, so the climb walked straight past them and swallowed the
+  // whole option list. 1,100 stored rows recorded a "key" like
+  //   "climate change , Not Selected pollution , Not Selected Correct answer:
+  //    habitat loss and fragmentation invasive species , Not Selected ..."
+  // and every one of those marked a RIGHT answer as wrong.
+  //
+  // So climb only through single-child wrappers. The moment an ancestor has
+  // more than one element child it is the option LIST, not a wrapper around
+  // this one option, and expanding into it pulls in the neighbours.
+  function nqBlockForTight(marker, qEl) {
+    var block = marker.parentElement;
+    if (!block) return null;
+    var a = block.parentElement;
+    while (a && a !== qEl) {
+      if (nqMarkersIn(a).length > 1) break;
+      if (nqElementChildCount(a) > 1) break;
+      block = a;
+      a = a.parentElement;
+    }
+    return block;
+  }
+
+  // The original climb, kept as a fallback. If the tight block turns out to
+  // hold nothing but the label - some layout where the answer text is not a
+  // descendant of the marker's own container - this still returns what the
+  // reporter stored before, so the fix can only ever add information.
+  function nqBlockForLoose(marker, qEl) {
     var block = marker.parentElement, a = block;
     while (a && a !== qEl) {
       if (nqMarkersIn(a).length > 1) break;
@@ -473,17 +512,20 @@
     }
     nqMarkersIn(qEl).forEach(function (m) {
       var label = nqDirectText(m);
-      var block = nqBlockFor(m, qEl);
-      if (!block) return;
-      var whole = cellText(block);
+      var block = nqBlockForTight(m, qEl);
+      var whole = block ? cellText(block) : '';
+      // Nothing but the label in the tight block - fall back to the old, wider
+      // one rather than drop the answer entirely.
+      if (nqStripLabel(whole, label).length === 0) {
+        block = nqBlockForLoose(m, qEl);
+        if (!block) return;
+        whole = cellText(block);
+      }
       // Strip the label by length rather than by a built regex - the label is
       // page text and would otherwise need escaping.
-      var body = whole;
-      if (body.toLowerCase().indexOf(label.toLowerCase()) === 0) {
-        body = body.slice(label.length);
-      }
+      var body = nqStripLabel(whole, label);
       body = body
-        .replace(/,?\s*Not Selected\s*$/i, '')
+        .replace(/,?\s*Not Selected\s*/gi, ' ')
         .replace(/\s*(Missed Option|Selected Answer)\s*-\s*Incorrect\s*$/i, '')
         .replace(/\s+/g, ' ').trim();
       if (!body) return;
@@ -498,6 +540,13 @@
     });
     return { chosen: chosen, correct: correct };
   }
+
+  // Test hook. nqAnswerPair is the one piece of this file a fixture cannot
+  // otherwise reach - it needs a real New Quizzes results page, which the test
+  // course cannot produce (instructor results views 403 there). Exposing it
+  // lets test-canvas/courses/nqresults.html read the extractor directly.
+  // Read-only: the extension itself never calls this.
+  try { window.__answerlyNqAnswerPairForTest = nqAnswerPair; } catch (e) {}
 
   function extractQuestionResults() {
     var qs = document.querySelectorAll('[data-automation="sdk-item-wrapper"], div.question.display_question, div.display_question');

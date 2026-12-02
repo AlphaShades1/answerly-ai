@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta name="robots" content="noindex, nofollow" /><meta charset="utf-8">
+  <title>NQ results - correct answer must not swallow the other options</title>
+<style>
+  body{font-family:system-ui;margin:0;padding:20px;max-width:900px;background:#f5f5f5;color:#2d3b45}
+  [data-automation="sdk-item-wrapper"]{background:#fff;border:1px solid #cbd;margin:14px 0;padding:12px;border-radius:4px}
+  .opt{padding:4px 0}
+  .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  #log{position:fixed;right:8px;top:8px;width:480px;max-height:94vh;overflow:auto;
+       font-family:ui-monospace,monospace;font-size:11px;white-space:pre-wrap;
+       background:#111;color:#ddd;padding:10px;border-radius:6px;z-index:2147483646}
+  .pass{color:#4ade80}.fail{color:#f87171}
+</style>
+</head>
+<body>
+<h1>New Quizzes results page</h1>
+<p>Reconstructed from the flattened text 1,100 real stored rows actually
+contain. Unselected options carry a screen-reader ", Not Selected"; the right
+one is preceded by a screen-reader "Correct answer:". There is no marker on the
+unselected options, which is what let the block climb swallow them.</p>
+
+<div id="quiz"></div>
+<div id="log">running...</div>
+
+<script>
+// Q1 - multiple choice, four options, third is correct.
+// Q2 - the "True False" shape: two options, no Not Selected on either.
+// Q3 - control: a single correct option, nothing to swallow.
+const QS = [
+  { id:'nq1', stem:'Which is the leading driver of biodiversity loss in this region?',
+    opts:[ {t:'climate change', sel:false}, {t:'pollution', sel:false},
+           {t:'habitat loss and fragmentation', correct:true},
+           {t:'invasive species', sel:false}, {t:'overexploitation', sel:false} ],
+    expect:'habitat loss and fragmentation' },
+  { id:'nq2', stem:'The mitochondrion produces ATP.',
+    opts:[ {t:'True', correct:true}, {t:'False', sel:false} ],
+    expect:'True' },
+  { id:'nq3', stem:'Name the process that converts light to chemical energy.',
+    opts:[ {t:'Photosynthesis', correct:true} ],
+    expect:'Photosynthesis' },
+];
+
+document.getElementById('quiz').innerHTML = QS.map(function (q) {
+  return '<div data-automation="sdk-item-wrapper" data-id="' + q.id + '">'
+    + '<div class="user_content"><p>' + q.stem + '</p></div>'
+    + '<div class="opts">' + q.opts.map(function (o) {
+        if (o.correct) {
+          // Screen-reader label before the correct option's text.
+          return '<div class="opt"><span class="sr">Correct answer:</span>'
+               + '<span>' + o.t + '</span></div>';
+        }
+        return '<div class="opt"><span>' + o.t + '</span>'
+             + '<span class="sr">, Not Selected</span></div>';
+      }).join('') + '</div>'
+    + '</div>';
+}).join('');
+
+const store = { answerlySession: { code:'ANS-TEST', token:'t' } };
+const posted = [];
+window.chrome = {
+  runtime: { lastError:null, onMessage:{ addListener(){} }, getURL:p=>p,
+    sendMessage(msg, cb){ posted.push(msg); if (cb) setTimeout(()=>cb({ok:true}),5); } },
+  storage: { local: {
+      get(keys, cb){ const l=Array.isArray(keys)?keys:[keys]; const o={};
+        l.forEach(k=>{ if(k in store) o[k]=store[k]; }); cb(o); },
+      set(o, cb){ Object.assign(store,o); if(cb) cb(); },
+      remove(k, cb){ (Array.isArray(k)?k:[k]).forEach(x=>delete store[x]); if(cb) cb(); } },
+    onChanged:{ addListener(){} } },
+};
+const tick = ms => new Promise(r=>setTimeout(r,ms));
+</script>
+
+<script>document.write('<scr'+'ipt src="/extension/content/scoreReporter.js?t='+Date.now()+'"><\/scr'+'ipt>')</script>
+
+<script>
+(async () => {
+  await tick(1500);
+  const results = [];
+  const check = (n, ok, d) => results.push({n, ok:!!ok, d:d===undefined?'':String(d)});
+
+  // extractQuestionResults is module-private, so drive nqAnswerPair through the
+  // same DOM the reporter would read: re-run the reporter's own logic by
+  // reading what it would post is not possible without a results page, so the
+  // fixture asserts on the exported behaviour via a direct DOM probe instead.
+  const fn = window.__answerlyNqAnswerPairForTest;
+  if (typeof fn !== 'function') {
+    document.getElementById('log').innerHTML =
+      '<span class="fail">FAIL</span>  scoreReporter.js does not expose a test hook '
+      + '(window.__answerlyNqAnswerPairForTest).\n'
+      + 'Add it, or this fixture cannot read the extractor directly.';
+    window.__done = true; return;
+  }
+
+  QS.forEach(function (q) {
+    const el = document.querySelector('[data-id="' + q.id + '"]');
+    const pair = fn(el);
+    const got = (pair.correct || []).join(' | ');
+    check(q.id + ': key is ONLY the correct option',
+          got === q.expect, 'got ' + JSON.stringify(got) + '  want ' + JSON.stringify(q.expect));
+    check(q.id + ': key carries no "Not Selected" debris',
+          !/not selected/i.test(got), JSON.stringify(got.slice(0,80)));
+  });
+
+  const pass = results.filter(r=>r.ok).length;
+  document.getElementById('log').innerHTML =
+    results.map(r => '<span class="'+(r.ok?'pass':'fail')+'">'+(r.ok?'PASS':'FAIL')+'</span>  '
+      + r.n + (r.d ? '\n        ' + r.d : '')).join('\n')
+    + '\n\n<span class="'+(pass===results.length?'pass':'fail')+'">'+pass+'/'+results.length+' passed</span>';
+  window.__done = true;
+})();
+</script>
+</body>
+</html>
