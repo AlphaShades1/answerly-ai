@@ -158,6 +158,18 @@ async function fetchWithRetry(url, opts, ms = 75000) {
 // quiz page cannot log them, and YouTube's player listens for exactly those to
 // size the video - so with the guard on, clicking fullscreen did nothing.
 //
+// Discord is here for the same reason, one event family over. The guard also
+// swallows copy, cut, paste and contextmenu at the capture phase on document,
+// so a quiz page cannot record them - and Discord's message box is a custom
+// editor that implements copy and paste in its OWN handlers rather than
+// leaving it to the browser. Stopping the event before it reaches them means
+// nothing is copied and nothing is pasted. Reported 2026-12-05.
+//
+// Nothing is lost by skipping either host: there is no LMS quiz on youtube.com
+// or discord.com, so the guard has nothing to guard there. This list is for
+// sites the guard actively BREAKS - it is not a general allowlist, and an LMS
+// must never end up on it.
+//
 // Two separate paths install this script: the dynamic registration below takes
 // the list as excludeMatches, and the belt-and-braces re-inject in the
 // tabs.onUpdated handler checks it through pgSkipUrl(). Both must consult the
@@ -168,7 +180,7 @@ async function fetchWithRetry(url, opts, ms = 75000) {
 // Matched on HOSTNAME at a dot boundary, so a Canvas page whose path or query
 // merely mentions youtube.com is unaffected, and notyoutube.com or
 // youtube.com.evil.com do not match.
-const PG_SKIP_HOST_RE = /(^|\.)(youtube\.com|youtube-nocookie\.com)$/i;
+const PG_SKIP_HOST_RE = /(^|\.)(youtube\.com|youtube-nocookie\.com|discord\.com|discordapp\.com)$/i;
 
 function pgSkipUrl(url) {
   try { return PG_SKIP_HOST_RE.test(new URL(url).hostname); } catch { return false; }
@@ -190,6 +202,12 @@ async function registerPrivacyGuardScript() {
         '*://*.youtube.com/*',
         '*://youtube.com/*',
         '*://*.youtube-nocookie.com/*',
+        // Keep in step with PG_SKIP_HOST_RE above - the re-inject path reads
+        // that, this registration reads these, and they must agree.
+        '*://*.discord.com/*',
+        '*://discord.com/*',
+        '*://*.discordapp.com/*',
+        '*://discordapp.com/*',
       ],
       js: ['content/privacyGuard.js'],
       runAt: 'document_start',
