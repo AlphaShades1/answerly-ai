@@ -615,7 +615,8 @@ window.__answerlyNQSolverLoaded = true;
   // Same breadth as Classic, and for the same reason — see quizSolver.js. New
   // Quizzes needs it more, not less: its matching and dropdown controls are
   // ARIA comboboxes rather than <select>, its essay box is an editor iframe,
-  // and categorization / ordering / hot spot expose no classic control at all.
+  // and categorization / ordering / hot spot expose no classic control at all
+  // (ordering is driven through its own accessible menu — see nqMoveUp).
   // A shared stimulus cannot reach here: it lives outside sdk-item-wrapper, so
   // findNQQuestions() never returns it.
   const NQ_ANSWERABLE_SEL = [
@@ -944,7 +945,7 @@ window.__answerlyNQSolverLoaded = true;
     // Attach the quiz's own description / shared stimulus on the FIRST send only
     // (retries reuse the same msg object, which already carries it). Purely
     // additive: with nothing to attach the request is unchanged.
-    if (msg && (msg.type === 'SOLVE_QUESTION' || msg.type === 'SOLVE_MATCHING') &&
+    if (msg && (msg.type === 'SOLVE_QUESTION' || msg.type === 'SOLVE_MATCHING' || msg.type === 'SOLVE_ORDERING') &&
         !('quizContext' in msg)) {
       let qc = '';
       try { qc = getNQQuizContext(); } catch {}
@@ -952,7 +953,7 @@ window.__answerlyNQSolverLoaded = true;
     }
     // Cross-question context: the rest of the quiz, for consistency between
     // questions. Only for text solves; nothing is attached on a one-question page.
-    if (msg && (msg.type === 'SOLVE_QUESTION' || msg.type === 'SOLVE_MATCHING') &&
+    if (msg && (msg.type === 'SOLVE_QUESTION' || msg.type === 'SOLVE_MATCHING' || msg.type === 'SOLVE_ORDERING') &&
         !('relatedQuestions' in msg)) {
       let rq = '';
       try { rq = getRelatedQuestions(); } catch {}
@@ -2282,6 +2283,201 @@ window.__answerlyNQSolverLoaded = true;
     return await nqHarvestCombos(qEl);
   }
 
+  // ── New Quizzes "Ordering" questions ──────────────────────────────────────
+  // The one question type the engine never touched. Its rows are drag-and-drop,
+  // so extractNQData finds nothing to fill and an Ordering question fell into
+  // the same bucket as an essay: "use the screenshot tool". The screenshot path
+  // then had nothing on the page to write its answer into either, and when the
+  // model replied with a letter rather than text even the fallback toast was
+  // skipped — the capture finished in total silence. Reported 2026-12-04 as
+  // "sentence-ordering quizzes don't work, not even with screenshots".
+  //
+  // We never synthesise a drag. Every row carries the control Canvas ships for
+  // keyboard users: a role=button with aria-haspopup whose menu is Move Up /
+  // Move Down. Clicking those is ordinary DOM clicking and it goes through
+  // Canvas's own state — a list reordered this way was submitted on real Canvas
+  // (canvaslite course 590, 2026-12-04) and scored 5/5.
+  function nqOrderingRowEls(qEl) {
+    return Array.from(qEl.querySelectorAll('[draggable="true"]'))
+      .filter(r => r.querySelector('[role="button"][aria-haspopup]'));
+  }
+
+  // The row's own text with Canvas's scaffolding taken out. Each row repeats
+  // itself three times over: a screen-reader line ("Position 1. Reorder Choice:
+  // …"), an aria-hidden position number, and a read-only position box. Sending
+  // any of that to the model buries the choice and makes two rows look alike.
+  function nqOrderingText(row) {
+    try {
+      const c = row.cloneNode(true);
+      c.querySelectorAll('[class*="screenReaderContent"], [aria-hidden="true"], input, textarea')
+        .forEach(n => n.remove());
+      return (c.innerText || '').replace(/\s+/g, ' ').trim();
+    } catch { return ''; }
+  }
+
+  // Treated as an ordering question only when every row yields its own distinct
+  // text. A row whose choice is a picture comes back empty, and two rows with
+  // the same text make the reorder ambiguous — in both cases the list is left
+  // alone rather than shuffled on a guess.
+  function nqOrderingItems(qEl) {
+    const rows = nqOrderingRowEls(qEl);
+    if (rows.length < 2) return [];
+    const texts = rows.map(nqOrderingText);
+    if (texts.some(t => !t)) return [];
+    if (new Set(texts).size !== texts.length) return [];
+    return texts;
+  }
+
+  // Canvas's top_label / bottom_label, printed immediately above and below the
+  // list ("First step" / "Last step", "Youngest" / "Oldest"). They are the only
+  // thing that says which END the sequence starts from, so an answer that
+  // ignores them can be exactly backwards.
+  function nqOrderingLabels(qEl) {
+    const rows = nqOrderingRowEls(qEl);
+    if (rows.length < 2) return { top: '', bottom: '' };
+    let anc = rows[0];
+    for (let i = 0; i < 10 && anc && !rows.every(r => anc.contains(r)); i++) anc = anc.parentElement;
+    const clean = (n) => {
+      if (!n) return '';
+      try {
+        const c = n.cloneNode(true);
+        c.querySelectorAll('[class*="screenReaderContent"]').forEach(x => x.remove());
+        return (c.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+      } catch { return ''; }
+    };
+    return { top: clean(anc && anc.previousElementSibling), bottom: clean(anc && anc.nextElementSibling) };
+  }
+
+  const nqSleep = ms => new Promise(r => setTimeout(r, ms));
+
+  function nqOrderingTrigger(row) { return row.querySelector('[role="button"][aria-haspopup]'); }
+  function nqOpenMenuItems() {
+    return Array.from(document.querySelectorAll('[role="menuitem"], [role="menuitemradio"]'));
+  }
+
+  // A menu left open from the previous step would be read as the next row's,
+  // and every move after that would act on the wrong row. A no-op when nothing
+  // is open, which is the normal case: both the trigger and a chosen item
+  // close the menu themselves.
+  async function nqDismissMenus() {
+    if (!nqOpenMenuItems().length) return;
+    const el = document.activeElement || document.body;
+    ['keydown', 'keyup'].forEach(t => el.dispatchEvent(new KeyboardEvent(t,
+      { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true })));
+    await nqSleep(200);
+  }
+
+  // Is this really an up/down list, and which item means "up"?
+  //
+  // Never read the word: the menu labels are in whatever language the
+  // student's Canvas runs in. The shape gives it away instead. The FIRST row
+  // cannot move up and the LAST row cannot move down, so on a real ordering
+  // list each of those two menus holds exactly ONE item and the two are
+  // different — and the last row's is the one that means up.
+  //
+  // This same probe is what keeps us off the other drag-and-drop types.
+  // Categorization and hot spot also have draggable rows with menus, and their
+  // menus are not a pair of opposites; clicking into one blind would move a
+  // student's answer somewhere they never asked for. If the shape does not
+  // match, nothing is touched and the question falls back to the old
+  // "can't be filled in automatically" handling.
+  async function nqLearnMoveLabels(qEl) {
+    const rows = nqOrderingRowEls(qEl);
+    if (rows.length < 2) return { ok: false, up: null };
+    const read = async (row) => {
+      const trig = nqOrderingTrigger(row);
+      if (!trig) return null;
+      await nqDismissMenus();
+      trig.click();
+      await nqSleep(320);
+      const labels = nqOpenMenuItems().map(m => (m.innerText || '').replace(/\s+/g, ' ').trim());
+      trig.click();               // the trigger toggles its own menu shut again
+      await nqSleep(200);
+      await nqDismissMenus();
+      return labels;
+    };
+    const first = await read(rows[0]);
+    const last  = await read(rows[rows.length - 1]);
+    const ok = !!first && !!last && first.length === 1 && last.length === 1 &&
+               !!first[0] && !!last[0] && first[0] !== last[0];
+    return { ok, up: ok ? last[0] : null };
+  }
+
+  async function nqMoveUp(row, upLabel) {
+    const trig = nqOrderingTrigger(row);
+    if (!trig) return false;
+    await nqDismissMenus();
+    trig.click();
+    await nqSleep(240);
+    const items = nqOpenMenuItems();
+    if (!items.length) return false;
+    // Fall back to the first item: a row that is not already at the top always
+    // has an up, and Canvas lists up before down.
+    const up = (upLabel && items.find(m => (m.innerText || '').replace(/\s+/g, ' ').trim() === upLabel)) || items[0];
+    if (!up) { trig.click(); return false; }
+    up.click();                   // acting on an item closes the menu by itself
+    await nqSleep(280);
+    return true;
+  }
+
+  // Selection sort from the top. Every move re-renders the list, so the rows
+  // are re-read on each step instead of being held across one.
+  async function nqApplyOrder(qEl, orderedTexts, upLabel) {
+    let moves = 0;
+    for (let p = 0; p < orderedTexts.length; p++) {
+      for (let guard = 0; guard < orderedTexts.length + 2; guard++) {
+        const rows = nqOrderingRowEls(qEl);
+        if (rows.length !== orderedTexts.length) return { moves, placed: false };
+        const i = rows.findIndex(r => nqOrderingText(r) === orderedTexts[p]);
+        if (i < 0 || i <= p) break;        // already where it belongs, or gone
+        if (!(await nqMoveUp(rows[i], upLabel))) return { moves, placed: false };
+        moves++;
+      }
+    }
+    const finalTexts = nqOrderingRowEls(qEl).map(nqOrderingText);
+    const placed = finalTexts.length === orderedTexts.length &&
+                   finalTexts.every((t, i) => t === orderedTexts[i]);
+    return { moves, placed };
+  }
+
+  // One ordering solve: read the rows, ask the backend for the sequence, hand
+  // the caller the item texts in that sequence. Callers decide whether to move
+  // the page, show the list, or both.
+  // done(orderedTexts, resp, unsupported, upLabel). The menus are probed
+  // BEFORE the request goes out, so a drag-and-drop type we cannot drive never
+  // costs the student a solve.
+  function solveNQOrdering(qEl, questionText, done) {
+    const items = nqOrderingItems(qEl);
+    if (items.length < 2) { done(null, null, true, null); return; }
+    nqLearnMoveLabels(qEl).then((move) => {
+      if (!move.ok) { done(null, null, true, null); return; }
+      const { top, bottom } = nqOrderingLabels(qEl);
+      sendSolve(
+        { type: 'SOLVE_ORDERING', question: questionText, items, topLabel: top, bottomLabel: bottom },
+        (resp) => {
+          if (chrome.runtime.lastError || !resp || resp.error || !Array.isArray(resp.order) ||
+              resp.order.length !== items.length) {
+            done(null, resp, false, move.up);
+            return;
+          }
+          // Index back into the texts WE read, never the strings that came
+          // back: a row is found again by exact text, so a reply that re-spaced
+          // or re-worded one would silently stop matching its row.
+          done(resp.order.map(n => items[n - 1]), resp, false, move.up);
+        }
+      );
+    }).catch(() => done(null, null, true, null));
+  }
+
+  // Shown when the order came back but the page would not take it. The student
+  // paid for the solve either way, so hand them the sequence to place.
+  function showNQOrderingToast(orderedTexts) {
+    showNQScreenshotToast({
+      label: 'Ordering question',
+      answer: orderedTexts.map((t, i) => (i + 1) + '. ' + t).join('\n'),
+    });
+  }
+
   function solveNQDropdowns(questionText, rows, done) {
     const baseQ = questionText.length > 800
       ? questionText.slice(0, 800).trim() + '...'
@@ -2401,19 +2597,22 @@ window.__answerlyNQSolverLoaded = true;
       ? (opts.count === 1 ? '1 question' : opts.count + ' questions')
       : (opts.label ? esc(opts.label) : 'This question');
     const them = (opts.count && opts.count > 1) ? 'them' : 'it';
-    // opts.answer is the case where the screenshot DID come back with an answer
-    // and there was simply nothing on the page to write it into: the New
-    // Quizzes drag-and-drop types (Categorization, Ordering, Hot Spot). Telling
-    // the student to "use the screenshot tool" there would be absurd, since
-    // they just did. Show the answer instead so the capture is still worth
-    // something, and they can place it themselves.
+    // opts.answer is the case where there was an answer and simply nothing on
+    // the page to write it into: the New Quizzes drag-and-drop types
+    // (Categorization, Hot Spot — Ordering now moves its own rows, and only
+    // lands here when the menus refuse). Telling the student to "use the
+    // screenshot tool" there would be absurd when they just did. Show the
+    // answer instead so the solve is still worth something and they can place
+    // it themselves.
     if (opts.answer) {
       msg.innerHTML =
         '<div style="font-weight:' + (dim ? '600' : '700') + ';margin-bottom:3px">' +
         '✏️ Fill this one in yourself</div>' +
         '<div style="opacity:.8;margin-bottom:5px">' + what +
         ' can’t be filled in automatically.</div>' +
-        '<div style="font-weight:600;line-height:1.45">' + esc(opts.answer) + '</div>';
+        // pre-line: an ordering answer is one numbered line per item, and
+        // without this the whole sequence collapsed onto a single line.
+        '<div style="font-weight:600;line-height:1.45;white-space:pre-line">' + esc(opts.answer) + '</div>';
     } else {
     msg.innerHTML = opts.audio
       ? '<div style="font-weight:' + (dim ? '600' : '700') + ';margin-bottom:3px">' +
@@ -2703,10 +2902,34 @@ window.__answerlyNQSolverLoaded = true;
   // hosted in the quiz-lti iframe, where position:fixed is clipped to the
   // iframe; quizSolver.js accepts that relay from the quiz-lti origin only,
   // which is why the relay alone did nothing at all on a native New Quiz.
-  function doCameraCapture(camBtn, qEl, questionText) {
+  function doCameraCapture(camBtn, qEl, questionText, skipOrdering) {
     // A dropped callback must never leave this button locked for good.
     const watchdog = setTimeout(() => { camBtn.dataset.busy = ''; }, 90000);
     const done = () => { clearTimeout(watchdog); camBtn.dataset.busy = ''; };
+
+    // An Ordering question has nothing a screenshot can add: its choices are
+    // plain text in the DOM, and the answer is a sequence rather than something
+    // to write into a box. Capturing it was the path that ended in silence, so
+    // solve it off the page instead and move the list.
+    if (!skipOrdering && nqOrderingItems(qEl).length >= 2) {
+      solveNQOrdering(qEl, questionText, async (orderedTexts, resp, unsupported, upLabel) => {
+        // Draggable rows, but not an up/down list — go and take the screenshot
+        // after all. Still holding the button busy, so no second watchdog.
+        if (unsupported) { clearTimeout(watchdog); doCameraCapture(camBtn, qEl, questionText, true); return; }
+        done();
+        if (!orderedTexts) return;
+        const { placed } = await nqApplyOrder(qEl, orderedTexts, upLabel);
+        reportOutcome(resp, placed, placed ? undefined : 'ordering: the list did not reach the answer order');
+        if (placed) {
+          camBtn.dataset.opened = 'true';
+          const solveBtn = qEl.querySelector(`.answerly-nq-btn.${INJECTED}:not(.answerly-nq-cam-btn)`);
+          if (solveBtn) solveBtn.dataset.opened = 'true';
+        } else {
+          showNQOrderingToast(orderedTexts);
+        }
+      });
+      return;
+    }
 
     sendSolve({ type: 'CAPTURE_SCREENSHOT' }, (captResp) => {
       if (chrome.runtime.lastError || !captResp || captResp.error) { done(); return; }
@@ -3160,12 +3383,21 @@ window.__answerlyNQSolverLoaded = true;
       // answered from its text either — same treatment as lossy maths.
       const needsShot      = nqNeedsScreenshotFor(qEl, questionText);
       const needsEars      = nqNeedsHearing(qEl, questionText);
-      const isFreeText     = (!hasChoices && !hasDropdowns && !isFillInBlank) || needsShot || needsEars;
+      // Ordering. Its rows are drag-and-drop, so hasChoices, hasDropdowns and
+      // isFillInBlank are all false and it used to fall straight through to
+      // isFreeText and be written off as unanswerable. It outranks needsShot:
+      // the choices are text in the DOM whatever the stem is made of. It does
+      // not outrank needsEars — nothing here can listen to a recording.
+      const orderingItems  = needsEars ? [] : nqOrderingItems(qEl);
+      const isOrdering     = orderingItems.length >= 2;
+      const isFreeText     = !isOrdering &&
+                             ((!hasChoices && !hasDropdowns && !isFillInBlank) || needsShot || needsEars);
       const showCamBtn     = screenshotStealthActive;
 
       // Everything with no input we can drive lands in the isFreeText branch —
-      // essays, but also the New Quizzes drag-and-drop types (Categorization,
-      // Ordering, Hot Spot). Calling those "Essay question" was misleading, so
+      // essays, but also the New Quizzes drag-and-drop types (Categorization
+      // and Hot Spot; Ordering has its own branch). Calling those
+      // "Essay question" was misleading, so
       // name the real type using the label New Quizzes already prints in the
       // question header. Falls back to neutral wording if that label is missing.
       // Kept to a bare noun phrase ("Categorization question") so it reads
@@ -3229,11 +3461,24 @@ window.__answerlyNQSolverLoaded = true;
           if (btn.dataset.done) return;
           btn.dataset.done = 'true';
 
+          if (isOrdering) {
+            solveNQOrdering(qEl, questionText, async (orderedTexts, resp, unsupported, upLabel) => {
+              btn.dataset.done = '';            // every exit below allows a retry
+              if (unsupported) { showNQScreenshotToast({ label: unsupportedLabel }); return; }
+              if (!orderedTexts) return;
+              const { placed } = await nqApplyOrder(qEl, orderedTexts, upLabel);
+              reportOutcome(resp, placed, placed ? undefined : 'ordering: the list did not reach the answer order');
+              if (placed) btn.dataset.opened = 'true';
+              else        showNQOrderingToast(orderedTexts);
+            });
+            return;
+          }
+
           if (isFreeText) {
             // Nothing here can be auto-filled (essay, or a drag-and-drop type
-            // like Categorization / Ordering / Hot Spot). Say so in the dim
-            // toast instead of failing silently — a click that does nothing at
-            // all reads as the extension being broken.
+            // like Categorization / Hot Spot — Ordering is handled above). Say
+            // so in the dim toast instead of failing silently: a click that
+            // does nothing at all reads as the extension being broken.
             showNQScreenshotToast({ label: unsupportedLabel, audio: needsEars });
             btn.dataset.done = '';   // allow another click
             return;
@@ -3327,7 +3572,26 @@ window.__answerlyNQSolverLoaded = true;
             card.dataset.loaded = 'true';
             btn.dataset.opened  = 'true';
 
-            if (hasDropdowns) {
+            if (isOrdering) {
+              // The card goes up first and the list is moved after it, so the
+              // student still has the sequence in front of them if a move is
+              // refused. Same shape as the dropdown and fill-in-blank branches
+              // below, which also fill the page in normal mode — it is only
+              // multiple choice that normal mode leaves unticked.
+              solveNQOrdering(qEl, questionText, async (orderedTexts, resp, unsupported, upLabel) => {
+                if (unsupported) {
+                  return renderNQError(card, unsupportedLabel + ' can\u2019t be filled in automatically \u2014 use the Screenshot Tool.');
+                }
+                if (!orderedTexts) {
+                  card.dataset.loaded = '';     // allow a retry click
+                  return renderNQError(card, (resp && resp.error) || 'Failed to solve \u2014 click to retry.', resp && resp.limitReached);
+                }
+                const parts = orderedTexts.map((t, i) => (i + 1) + '. ' + t);
+                renderNQResult(card, (resp && resp.hint) || '', parts.join('\n'), parts, []);
+                const { placed } = await nqApplyOrder(qEl, orderedTexts, upLabel);
+                reportOutcome(resp, placed, placed ? undefined : 'ordering: the list did not reach the answer order');
+              });
+            } else if (hasDropdowns) {
               solveNQDropdowns(questionText, dropdownRows, (filled, results) => {
                 if (!results.length) return renderNQError(card, 'Failed to solve — click to retry.');
                 const parts = results.map(r => r.label ? `${r.label} → ${r.answer}` : r.answer);
@@ -3493,13 +3757,31 @@ window.__answerlyNQSolverLoaded = true;
       const hasDropdowns  = dropdownRows.length > 0;
       const isFillInBlank = textInputEls.length > 0 && !hasChoices && !hasDropdowns;
       // Skip free-text / essay — no auto-select possible, don't burn usage
-      if (!hasChoices && !hasDropdowns && !isFillInBlank) return;
+      const orderingItems = nqOrderingItems(qEl);
+      const isOrdering    = orderingItems.length >= 2;
+      if (!hasChoices && !hasDropdowns && !isFillInBlank && !isOrdering) return;
       // Skip maths whose notation did not survive extraction, and questions
       // whose answer lives in a picture. The inputs look ordinary, so nothing
       // above catches either one, and answering them means guessing — which
       // reads as a normal answer and is wrong most of the time. Counted so the
       // caller can tell the student why some questions were left blank.
       if (nqNeedsHearing(qEl, questionText)) { skippedAudio++; return; }
+      // Ordering before the picture skip: its choices are text on the page, so
+      // a figure in the stem is no reason to leave the list alone.
+      if (isOrdering) {
+        setTimeout(() => {
+          solveNQOrdering(qEl, questionText, async (orderedTexts, resp, unsupported, upLabel) => {
+            if (unsupported || !orderedTexts) return;
+            const { placed } = await nqApplyOrder(qEl, orderedTexts, upLabel);
+            reportOutcome(resp, placed, placed ? undefined : 'solve-all: ordering did not reach the answer order');
+            if (placed && btn) btn.dataset.opened = 'true';
+          });
+        }, delay);
+        // One call, then one menu round trip per move — worst case is a fully
+        // reversed list, so leave room for it before the next question starts.
+        delay += 2000 + orderingItems.length * orderingItems.length * 120;
+        return;
+      }
       if (nqNeedsScreenshotFor(qEl, questionText)) { skippedImages++; return; }
       // Skip already-filled text inputs
       if (isFillInBlank && textInputEls[0].value?.trim()) return;

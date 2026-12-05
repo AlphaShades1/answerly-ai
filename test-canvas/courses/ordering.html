@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta name="robots" content="noindex, nofollow" /><meta charset="utf-8"><title>NQ ordering + a drag type we must not touch</title>
+<style>
+body{font-family:system-ui;padding:20px;max-width:900px}
+[data-automation="sdk-item-wrapper"]{border:1px solid #cbd;margin:18px 0;padding:12px;border-radius:6px}
+.row{display:flex;align-items:center;gap:10px;border:1px solid #d6d6e0;border-radius:4px;padding:8px 10px;margin:6px 0;background:#fff}
+.num{width:3rem}
+.num input{width:2.2rem;text-align:center}
+.handle{cursor:grab;color:#666}
+.menu{position:absolute;background:#fff;border:1px solid #bbb;border-radius:4px;box-shadow:0 2px 8px #0003;z-index:50;min-width:150px}
+.menu [role="menuitem"]{padding:7px 12px;cursor:pointer}
+.menu [role="menuitem"]:hover{background:#eef}
+.css-p7pe68-screenReaderContent{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
+.label{font-size:13px;color:#555;margin:4px 0}
+#state{font-family:ui-monospace,monospace;font-size:12px;white-space:pre;background:#111;color:#ddd;padding:12px;border-radius:6px;margin-top:18px}
+</style>
+</head>
+<body>
+<h1 id="quiz_title">Ordering regression fixture</h1>
+<p style="color:#555;font-size:14px;max-width:62ch">
+  Q1 is a New Quizzes <b>Ordering</b> question, built to the markup real Canvas
+  serves (captured from canvaslite course 590 on 2026-12-04): rows carry
+  <code>draggable="true"</code> and a <code>role="button"</code> with
+  <code>aria-haspopup</code> whose menu is Move Up / Move Down, and the
+  top_label / bottom_label sit either side of the list.
+  Q2 wears the <b>same</b> drag markup but its menu is a set of category
+  choices rather than a pair of opposites &mdash; the engine's probe has to see
+  that and leave Q2 completely alone.
+</p>
+
+<div id="quiz"></div>
+<button id="dump" type="button">Show current order</button>
+<div id="state">press "Show current order"</div>
+
+<script>
+// Correct answer for Q1: 2, 5, 1, 4, 3 (as the items are numbered below).
+const ORDERING = {
+  type: 'Ordering',
+  stem: 'Arrange these sentences so that they describe photosynthesis in the correct order, first step at the top.',
+  top: 'First step',
+  bottom: 'Last step',
+  items: [
+    'Carbon dioxide diffuses into the leaf through the open stomata.',
+    'Sunlight strikes the leaf and is absorbed by chlorophyll inside the chloroplasts.',
+    'The finished glucose travels through the phloem to be stored or used for growth.',
+    'Hydrogen from the split water is joined to the carbon dioxide to build glucose.',
+    'The captured light energy splits water molecules, releasing oxygen as a by-product.',
+  ],
+  key: [2, 5, 1, 4, 3],
+};
+
+// Same rows, same aria, a different menu. Nothing here is an up/down pair, so
+// clicking into it blind would drop a student's answer into a random category.
+const CATEGORIZING = {
+  type: 'Categorization',
+  stem: 'Sort each animal into its class.',
+  top: '', bottom: '',
+  items: ['Salmon', 'Eagle', 'Frog', 'Bat'],
+  menu: ['Move to Mammals', 'Move to Birds', 'Move to Fish', 'Move to Amphibians'],
+};
+
+function esc(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function rowHtml(text, pos) {
+  return '<div draggable="true">' +
+    '<div data-testid="choice-cointainer">' +
+      '<div class="row">' +
+        '<div class="num">' +
+          '<span class="css-p7pe68-screenReaderContent">position ' + pos + '</span>' +
+          '<span aria-hidden="true">' + pos + '</span>' +
+        '</div>' +
+        '<div class="num"><input type="text" readonly value=""></div>' +
+        '<div role="button" aria-haspopup="true" tabindex="0" class="handle" title="Reorder">' +
+          '<span class="css-p7pe68-screenReaderContent">Position ' + pos + '. Reorder Choice: ' + esc(text) + '</span>' +
+          '<span aria-hidden="true">&#8942;&#8942;</span>' +
+        '</div>' +
+        '<div tabindex="-1"><div tabindex="-1">' + esc(text) + '</div></div>' +
+      '</div>' +
+    '</div>' +
+  '</div>';
+}
+
+function questionHtml(spec, idx) {
+  const rows = spec.items.map((t, i) => rowHtml(t, i + 1)).join('');
+  return '<div data-automation="sdk-item-wrapper" data-id="q' + idx + '">' +
+    '<div data-automation="sdk-position-box-text">Question ' + idx + '</div>' +
+    '<div data-automation="sdk-interaction-type-name-div">' + spec.type + '</div>' +
+    '<div tabindex="-1"><div class="user_content enhanced"><p>' + esc(spec.stem) + '</p></div></div>' +
+    (spec.top    ? '<div class="label"><span class="css-p7pe68-screenReaderContent">Top label: </span>' + esc(spec.top) + '</div>' : '') +
+    '<div class="list">' + rows + '</div>' +
+    (spec.bottom ? '<div class="label"><span class="css-p7pe68-screenReaderContent">Bottom label: </span>' + esc(spec.bottom) + '</div>' : '') +
+  '</div>';
+}
+
+document.getElementById('quiz').innerHTML =
+  questionHtml(ORDERING, 1) + questionHtml(CATEGORIZING, 2);
+
+// -- Menu behaviour, as real New Quizzes does it ---------------------------
+// The trigger toggles its own menu, and choosing an item closes it. The first
+// row offers no Move Up and the last row offers no Move Down - that asymmetry
+// is the whole signal the engine probes for.
+let openFor = null;
+
+function closeMenu() {
+  document.querySelectorAll('.menu').forEach(m => m.remove());
+  if (openFor) openFor.setAttribute('aria-expanded', 'false');
+  openFor = null;
+}
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
+
+function rowsOf(list) { return Array.from(list.querySelectorAll('[draggable="true"]')); }
+
+function renumber(list) {
+  rowsOf(list).forEach((r, i) => {
+    const text = r.querySelector('.row > div:last-child').textContent;
+    r.querySelector('[class*=screenReaderContent]').textContent = 'position ' + (i + 1);
+    r.querySelector('.num [aria-hidden]').textContent = String(i + 1);
+    r.querySelector('[role="button"] [class*=screenReaderContent]').textContent =
+      'Position ' + (i + 1) + '. Reorder Choice: ' + text;
+  });
+}
+
+document.addEventListener('click', (e) => {
+  const trig = e.target.closest('[role="button"][aria-haspopup]');
+  if (!trig) { if (!e.target.closest('.menu')) closeMenu(); return; }
+  if (openFor === trig) { closeMenu(); return; }
+  closeMenu();
+
+  const row  = trig.closest('[draggable="true"]');
+  const list = row.parentElement;
+  const wrap = row.closest('[data-automation="sdk-item-wrapper"]');
+  const rows = rowsOf(list);
+  const i    = rows.indexOf(row);
+
+  let labels;
+  if (wrap.dataset.id === 'q2') {
+    labels = CATEGORIZING.menu.slice();              // never a pair of opposites
+  } else {
+    labels = [];
+    if (i > 0) labels.push('Move Up');
+    if (i < rows.length - 1) labels.push('Move Down');
+  }
+
+  const menu = document.createElement('div');
+  menu.className = 'menu';
+  menu.setAttribute('role', 'menu');
+  menu.innerHTML = labels.map(l => '<div role="menuitem" tabindex="-1">' + l + '</div>').join('');
+  document.body.appendChild(menu);
+  const r = trig.getBoundingClientRect();
+  menu.style.left = (r.left + window.scrollX) + 'px';
+  menu.style.top  = (r.bottom + window.scrollY + 2) + 'px';
+  trig.setAttribute('aria-expanded', 'true');
+  openFor = trig;
+
+  menu.querySelectorAll('[role="menuitem"]').forEach(mi => {
+    mi.addEventListener('click', () => {
+      const what = mi.textContent;
+      if (what === 'Move Up'   && i > 0)                list.insertBefore(row, rows[i - 1]);
+      if (what === 'Move Down' && i < rows.length - 1)  list.insertBefore(rows[i + 1], row);
+      if (wrap.dataset.id === 'q2') wrap.dataset.touched = (Number(wrap.dataset.touched || 0) + 1);
+      renumber(list);
+      closeMenu();
+    });
+  });
+});
+
+// -- Readout ---------------------------------------------------------------
+document.getElementById('dump').addEventListener('click', () => {
+  const wraps = Array.from(document.querySelectorAll('[data-automation="sdk-item-wrapper"]'));
+  const order = rowsOf(wraps[0].querySelector('.list'))
+    .map(r => r.querySelector('.row > div:last-child').textContent);
+  const want  = ORDERING.key.map(n => ORDERING.items[n - 1]);
+  const right = order.every((t, i) => t === want[i]);
+  const q2touched = Number(wraps[1].dataset.touched || 0);
+  document.getElementById('state').textContent =
+    'Q1 ordering  ' + (right ? 'CORRECT' : 'not in the answer order') + '\n' +
+    order.map((t, i) => '  ' + (i + 1) + '. ' + t).join('\n') + '\n\n' +
+    'Q2 categorization  ' + (q2touched === 0 ? 'untouched (correct)' : 'TOUCHED ' + q2touched + ' time(s) - BUG') + '\n\n' +
+    'want:\n' + want.map((t, i) => '  ' + (i + 1) + '. ' + t).join('\n');
+});
+</script>
+</body>
+</html>

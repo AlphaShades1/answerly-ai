@@ -447,6 +447,38 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return true;
     }
 
+    // New Quizzes "Ordering": the page sends the items in the order they are
+    // sitting in right now and gets their correct positions back as numbers.
+    case 'SOLVE_ORDERING': {
+      chrome.storage.local.get(['answerlySession', 'answerlyContextFile'], async (result) => {
+        const token = result.answerlySession?.token;
+        const code  = result.answerlySession?.code;
+        const fileContext = quizOnly(message.quizContext);
+        const notesContext = notesOnly(result.answerlyContextFile?.context);
+        if (!token) { sendResponse({ error: 'Not logged in' }); return; }
+        keepAliveStart();
+        try {
+          const res = await fetchWithRetry(`${BACKEND_URL}/api/solve-ordering`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+            body: JSON.stringify({ question: message.question, items: message.items, topLabel: message.topLabel, bottomLabel: message.bottomLabel, fileContext, notesContext, quizTitle: message.quizTitle, relatedQuestions: message.relatedQuestions }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            sendResponse({ error: data.error || 'Server error', limitReached: data.limitReached });
+          } else {
+            incrementLocalUsage(code, 'quiz', data.remaining);
+            sendResponse({ order: data.order, ordered: data.ordered, remaining: data.remaining, solveId: data.solveId });
+          }
+        } catch (err) {
+          sendResponse({ error: err?.name === 'AbortError' ? 'Timed out — try again.' : 'Network error — is the backend running?' });
+        } finally {
+          keepAliveStop();
+        }
+      });
+      return true;
+    }
+
     // Stealth screenshot: content script sends a pre-cropped image → backend returns answer
     case 'SOLVE_SCREENSHOT_STEALTH': {
       chrome.storage.local.get(['answerlySession', 'answerlyContextFile'], async (result) => {
