@@ -1125,16 +1125,36 @@ window.__answerlyQuizSolverLoaded = true;
       }
       /* Enlarged invisible hit area. The button is only 26px and completely
          invisible, so on a page you have not already seen it on, a click that is
-         a few pixels off simply misses and nothing happens. This expands the
-         clickable region to roughly 46x58px without changing layout or showing
-         anything, so the target no longer has to be found pixel-perfectly. */
+         a few pixels off simply misses and nothing happens. This widens the
+         target without the box ever leaving the question header it sits in.
+
+         It used to read top/bottom -16px and left/right -10px, which built a
+         46x58px box around a 26px button. A Canvas question header is about
+         34px tall, so 12px of that box hung out above and below it, and an
+         absolutely positioned box still counts towards an ancestor's
+         scrollable overflow. On any header Canvas sets to overflow:auto the
+         browser answered the only way it can - it drew a SCROLL BAR, sitting
+         exactly where the invisible button is. Reported from a real exam on
+         2026-12-12 by a student who could see the bar and not the button, and
+         who understandably read it as the extension showing itself.
+
+         So the box now stays inside the header: no vertical growth at all, and
+         what it gains horizontally it takes LEFTWARD, into the header's own
+         text, never past the right edge the button is flush against. Target
+         goes 26x26 -> 40x26.
+
+         This can never cost a click that used to land: the button's own 26px
+         box is pointer-events:all in its own right, so ::after only ever ADDS
+         forgiveness. Shrinking it narrows the margin for error, it does not
+         make any part of the button unclickable. It also stops a click 12px
+         ABOVE the header - on the previous question - from firing a solve. */
       .answerly-btn.answerly-invisible::after {
         content: '' !important;
         position: absolute !important;
-        top: -16px !important;
-        bottom: -16px !important;
-        left: -10px !important;
-        right: -10px !important;
+        top: 0 !important;
+        bottom: 0 !important;
+        left: -14px !important;
+        right: 0 !important;
         display: block !important;
         background: transparent !important;
         pointer-events: all !important;
