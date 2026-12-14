@@ -734,7 +734,7 @@ window.__answerlyScreenshotLoaded = true;
       // Escape HTML first to prevent injection
       .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
       // **bold**
-      .replace(/\*\*(.+?)\*\*/g, '<strong style="color:var(--a-bold,#fff);opacity:var(--a-bold-op,1);font-weight:800;">$1</strong>')
+      .replace(/\*\*([\s\S]+?)\*\*/g, '<strong style="color:var(--a-bold,#fff);opacity:var(--a-bold-op,1);font-weight:800;">$1</strong>')
       // *italic*
       .replace(/\*(.+?)\*/g, '<em>$1</em>');
 

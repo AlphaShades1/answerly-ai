@@ -2979,7 +2979,7 @@ window.__answerlyNQSolverLoaded = true;
           + Array.from(new Set([].concat(...comboRows.map(r => r.options)))).slice(0, 40).join(', ')
           + '. Use these exact words, one per dropdown, top to bottom.'
         : dropdownOptionsNote(qEl);
-      const payload = { type: 'SOLVE_SCREENSHOT_STEALTH', image: cropped, questionText: (questionText.slice(0, 200) + optionsNote).slice(0, 900) };
+      const payload = { type: 'SOLVE_SCREENSHOT_STEALTH', marks: readMarks(qEl), image: cropped, questionText: (questionText.slice(0, 200) + optionsNote).slice(0, 900) };
       if (extras.length) payload.images = [cropped].concat(extras);
       sendSolve(
         payload,
@@ -3007,7 +3007,7 @@ window.__answerlyNQSolverLoaded = true;
             });
             if (richIframes.length) {
               sendSolve(
-                { type: 'SOLVE_QUESTION', question: questionText, options: [], isMultiSelect: false },
+                { type: 'SOLVE_QUESTION', marks: readMarks(qEl), question: questionText, options: [], isMultiSelect: false },
                 (r2) => {
                   if (!chrome.runtime.lastError && r2 && !r2.error && r2.answer) {
                     try {
@@ -3287,6 +3287,47 @@ window.__answerlyNQSolverLoaded = true;
   const NQ_BTN_SIZE = 26;
   const NQ_BTN_GAP  = 8;
 
+  // ── What this question is worth ─────────────────────────────────────────────
+  // Same purpose as the Classic reader: Canvas shows the mark value outside the
+  // question text, so without it every open-ended answer came back one length.
+  //
+  // New Quizzes differs in WHERE it lives. As the comment on nqHeaderAnchor
+  // below sets out, the header row is NOT inside sdk-item-wrapper - it is a
+  // sibling, under sdk-take-item-question. So this walks UP to the item and
+  // then picks the points label from outside the wrapper, the same way the
+  // button anchor does, and reuses that selector.
+  //
+  // Falls back to any "N points" text in the header, because the label's exact
+  // wording is React-rendered and not pinned down here the way the Classic
+  // markup was measured. Anything uncertain returns null, which leaves the
+  // backend's wording-based rules in charge exactly as before.
+  function readMarks(qEl) {
+    try {
+      if (!qEl) return null;
+      const sane = v => (Number.isFinite(v) && v > 0 && v <= 200) ? v : null;
+      const item = qEl.closest('[data-automation="sdk-take-item-question"]');
+      if (!item) return null;
+      const pick = sel => Array.from(item.querySelectorAll(sel)).find(el => !qEl.contains(el));
+      const label = pick('[data-automation="sdk-points-possible-div"]');
+      const texts = [];
+      if (label) texts.push(label.innerText || '');
+      const head = Array.from(item.children).find(el => !qEl.contains(el) && !el.contains(qEl));
+      if (head) texts.push(head.innerText || '');
+      for (const t of texts) {
+        const clean = String(t).replace(/,/g, '');
+        // "3 / 5 points" on a review page: the mark it is WORTH is the last one.
+        const m = clean.match(/(\d+(?:\.\d+)?)\s*(?:pts?|points?)\b/i);
+        if (m) { const v = sane(parseFloat(m[1])); if (v) return v; }
+        const nums = clean.match(/\d+(?:\.\d+)?/g);
+        if (label && texts[0] === t && nums && nums.length) {
+          const v = sane(parseFloat(nums[nums.length - 1]));
+          if (v) return v;
+        }
+      }
+      return null;
+    } catch { return null; }
+  }
+
   // Where this question's header row ends, relative to qEl, or null.
   function nqHeaderAnchor(qEl) {
     try {
@@ -3501,7 +3542,7 @@ window.__answerlyNQSolverLoaded = true;
 
           if (isFillInBlank) {
             sendSolve(
-              { type: 'SOLVE_QUESTION', question: questionText, options: [], isMultiSelect: false,
+              { type: 'SOLVE_QUESTION', marks: readMarks(qEl), question: questionText, options: [], isMultiSelect: false,
                 blankCount: textInputEls.length },
               (resp) => {
                 if (!chrome.runtime.lastError && resp && !resp.error) {
@@ -3523,7 +3564,7 @@ window.__answerlyNQSolverLoaded = true;
 
           const isMultiSelect = inputOptionPairs[0]?.input.type === 'checkbox';
           sendSolve(
-            { type: 'SOLVE_QUESTION', question: questionText, options, isMultiSelect },
+            { type: 'SOLVE_QUESTION', marks: readMarks(qEl), question: questionText, options, isMultiSelect },
             (resp) => {
               if (!chrome.runtime.lastError && resp && !resp.error) {
                 const matched = autoSelectNQAnswer(qEl, resp.answer, inputOptionPairs, resp.answerParts, resp.answerIndexes);
@@ -3599,7 +3640,7 @@ window.__answerlyNQSolverLoaded = true;
               });
             } else if (isFillInBlank) {
               sendSolve(
-                { type: 'SOLVE_QUESTION', question: questionText, options: [], isMultiSelect: false,
+                { type: 'SOLVE_QUESTION', marks: readMarks(qEl), question: questionText, options: [], isMultiSelect: false,
                   blankCount: textInputEls.length },
                 (resp) => {
                   if (chrome.runtime.lastError || !resp) return renderNQError(card, 'Extension error — try reloading.');
@@ -3610,7 +3651,7 @@ window.__answerlyNQSolverLoaded = true;
               );
             } else {
               const isMultiSelect = inputOptionPairs[0]?.input.type === 'checkbox';
-              fetchNQAnswer(card, questionText, options, isMultiSelect);
+              fetchNQAnswer(card, questionText, options, isMultiSelect, readMarks(qEl));
             }
           }
         });
@@ -3651,9 +3692,9 @@ window.__answerlyNQSolverLoaded = true;
   }
 
   // ── API call ───────────────────────────────────────────────────────────────
-  function fetchNQAnswer(card, questionText, options, isMultiSelect) {
+  function fetchNQAnswer(card, questionText, options, isMultiSelect, marks) {
     sendSolve(
-      { type: 'SOLVE_QUESTION', question: questionText, options, isMultiSelect: !!isMultiSelect },
+      { type: 'SOLVE_QUESTION', marks, question: questionText, options, isMultiSelect: !!isMultiSelect },
       (resp) => {
         if (chrome.runtime.lastError || !resp) return renderNQError(card, 'Extension error — try reloading.');
         if (resp.error) return renderNQError(card, resp.error, resp.limitReached);
@@ -3803,7 +3844,7 @@ window.__answerlyNQSolverLoaded = true;
       setTimeout(() => {
         const isMultiSelect = hasChoices && inputOptionPairs[0]?.input.type === 'checkbox';
         sendSolve(
-          { type: 'SOLVE_QUESTION', question: questionText, options, isMultiSelect,
+          { type: 'SOLVE_QUESTION', marks: readMarks(qEl), question: questionText, options, isMultiSelect,
             blankCount: isFillInBlank ? textInputEls.length : undefined },
           (resp) => {
             if (chrome.runtime.lastError || !resp || resp.error) return;
@@ -3873,7 +3914,7 @@ window.__answerlyNQSolverLoaded = true;
 
       setTimeout(() => {
         sendSolve(
-          { type: 'SOLVE_QUESTION', question: qText, options: [], isMultiSelect: false,
+          { type: 'SOLVE_QUESTION', marks: readMarks(qEl), question: qText, options: [], isMultiSelect: false,
             blankCount: textInputs.length },
           (resp) => {
             if (!chrome.runtime.lastError && resp && !resp.error) {

@@ -2720,7 +2720,7 @@ window.__answerlyQuizSolverLoaded = true;
               const q = cleanLabel ? `${baseQ}\n\nFor: "${cleanLabel}"` : baseQ;
               await new Promise(resolve => {
                 sendSolve(
-                  { type: 'SOLVE_QUESTION', question: q, options: rowOpts },
+                  { type: 'SOLVE_QUESTION', marks: readMarks(qEl), question: q, options: rowOpts },
                   (resp) => {
                     if (!chrome.runtime.lastError && resp && !resp.error) {
                       // anySuccess was set from the network call alone, so a
@@ -2795,7 +2795,7 @@ window.__answerlyQuizSolverLoaded = true;
           if (liveTextInputs.length > 0 && !liveHasChoices) {
             markInflight(qEl);
             sendSolve(
-              { type: 'SOLVE_QUESTION', question: questionText, options: [], isMultiSelect: false, blankCount: liveTextInputs.length },
+              { type: 'SOLVE_QUESTION', marks: readMarks(qEl), question: questionText, options: [], isMultiSelect: false, blankCount: liveTextInputs.length },
               (resp) => {
                 clearInflight(qEl);
                 if (!chrome.runtime.lastError && resp && !resp.error) {
@@ -2832,7 +2832,7 @@ window.__answerlyQuizSolverLoaded = true;
           const isMultiSelect = !!qEl.querySelector('input[type="checkbox"]');
           markInflight(qEl);
           sendSolve(
-            { type: 'SOLVE_QUESTION', question: questionText, options, isMultiSelect },
+            { type: 'SOLVE_QUESTION', marks: readMarks(qEl), question: questionText, options, isMultiSelect },
             (resp) => {
               clearInflight(qEl);
               if (!chrome.runtime.lastError && resp && !resp.error) {
@@ -2901,7 +2901,7 @@ window.__answerlyQuizSolverLoaded = true;
             const liveHasChoices = !!qEl.querySelector('input[type="checkbox"], input[type="radio"]');
             if (liveTextInputs.length > 0 && !liveHasChoices) {
               sendSolve(
-                { type: 'SOLVE_QUESTION', question: questionText, options: [], isMultiSelect: false, blankCount: liveTextInputs.length },
+                { type: 'SOLVE_QUESTION', marks: readMarks(qEl), question: questionText, options: [], isMultiSelect: false, blankCount: liveTextInputs.length },
                 (resp) => {
                   if (chrome.runtime.lastError || !resp) return renderError(card, 'Extension error — try reloading.');
                   if (resp.error) return renderError(card, resp.error, resp.limitReached);
@@ -2929,7 +2929,7 @@ window.__answerlyQuizSolverLoaded = true;
               );
             } else {
               const isMultiSelect = !!qEl.querySelector('input[type="checkbox"]');
-              fetchAnswer(card, questionText, options, isMultiSelect);
+              fetchAnswer(card, questionText, options, isMultiSelect, readMarks(qEl));
             }
           }
           if (!isOpen) {
@@ -2982,10 +2982,10 @@ window.__answerlyQuizSolverLoaded = true;
   }
 
   // ── API ────────────────────────────────────────────────────────────────────
-  function fetchAnswer(card, questionText, options, isMultiSelect) {
+  function fetchAnswer(card, questionText, options, isMultiSelect, marks) {
     card.dataset.loaded = 'true';
     sendSolve(
-      { type: 'SOLVE_QUESTION', question: questionText, options, isMultiSelect: !!isMultiSelect },
+      { type: 'SOLVE_QUESTION', marks, question: questionText, options, isMultiSelect: !!isMultiSelect },
       (resp) => {
         if (chrome.runtime.lastError || !resp) {
           return renderError(card, 'Extension error — try reloading.');
@@ -3449,6 +3449,40 @@ window.__answerlyQuizSolverLoaded = true;
     } catch { return ''; }
   }
 
+  // ── What this question is worth ─────────────────────────────────────────────
+  // Canvas renders the mark value in the question HEADER, never inside
+  // .question_text, so the stem we send carries no hint of it and every
+  // open-ended answer came back the same length whatever the question was worth.
+  // Measured on a real Classic quiz: .question_points holds the bare number
+  // ("2"), .question_points_holder the label ("2 pts").
+  //
+  // A graded review page shows "3 / 5" in that same element, so the LAST number
+  // is taken - the mark the question is worth, not the mark earned.
+  //
+  // Returns null rather than a guess whenever it is not certain: zero (surveys),
+  // absurd values, and a missing element all fall back to the backend's
+  // wording-based rules, which is exactly the behaviour that shipped before.
+  function readMarks(qEl) {
+    try {
+      if (!qEl) return null;
+      const sane = v => (Number.isFinite(v) && v > 0 && v <= 200) ? v : null;
+      const bare = qEl.querySelector('.question_points');
+      if (bare) {
+        const nums = bare.innerText.replace(/,/g, '').match(/\d+(?:\.\d+)?/g);
+        if (nums && nums.length) {
+          const v = sane(parseFloat(nums[nums.length - 1]));
+          if (v) return v;
+        }
+      }
+      const holder = qEl.querySelector('.question_points_holder, [class*="points"]');
+      if (holder) {
+        const m = holder.innerText.replace(/,/g, '').match(/(\d+(?:\.\d+)?)\s*(?:pts?|points?)\b/i);
+        if (m) return sane(parseFloat(m[1]));
+      }
+      return null;
+    } catch { return null; }
+  }
+
   // ── "Use the screenshot tool" toast ─────────────────────────────────────────
   // Solve All now skips image questions instead of guessing. Skipping silently
   // would leave them blank with no explanation, so say so. Auto-dismisses after
@@ -3663,7 +3697,7 @@ window.__answerlyQuizSolverLoaded = true;
                 const cleanLabel = rowLabel.replace(/→\s*$/, '').trim();
                 const q = cleanLabel ? `${questionText}\n\nFor: "${cleanLabel}"` : questionText;
                 sendSolve(
-                  { type: 'SOLVE_QUESTION', question: q, options: rowOpts },
+                  { type: 'SOLVE_QUESTION', marks: readMarks(qEl), question: q, options: rowOpts },
                   (resp) => {
                     if (--rowsLeft <= 0) clearInflight(qEl);
                     if (!chrome.runtime.lastError && resp && !resp.error) {
@@ -3687,7 +3721,7 @@ window.__answerlyQuizSolverLoaded = true;
         } else if (isFillInBlank) {
           markInflight(qEl);
           sendSolve(
-            { type: 'SOLVE_QUESTION', question: questionText, options: [], isMultiSelect: false, blankCount: textInputEls.length },
+            { type: 'SOLVE_QUESTION', marks: readMarks(qEl), question: questionText, options: [], isMultiSelect: false, blankCount: textInputEls.length },
             (resp) => {
               clearInflight(qEl);
               if (!chrome.runtime.lastError && resp && !resp.error) {
@@ -3705,7 +3739,7 @@ window.__answerlyQuizSolverLoaded = true;
           const isMultiSelect = !!qEl.querySelector('input[type="checkbox"]');
           markInflight(qEl);
           sendSolve(
-            { type: 'SOLVE_QUESTION', question: questionText, options, isMultiSelect },
+            { type: 'SOLVE_QUESTION', marks: readMarks(qEl), question: questionText, options, isMultiSelect },
             (resp) => {
               clearInflight(qEl);
               if (!chrome.runtime.lastError && resp && !resp.error) {
@@ -3776,7 +3810,7 @@ window.__answerlyQuizSolverLoaded = true;
 
       setTimeout(() => {
         sendSolve(
-          { type: 'SOLVE_QUESTION', question: qText, options: [], isMultiSelect: false, blankCount: textInputs.length },
+          { type: 'SOLVE_QUESTION', marks: readMarks(qEl), question: qText, options: [], isMultiSelect: false, blankCount: textInputs.length },
           (resp) => {
             if (!chrome.runtime.lastError && resp && !resp.error) {
               autoFillTextInput(textInputs, resp.answer, resp.answerParts, qEl);
@@ -3828,7 +3862,7 @@ window.__answerlyQuizSolverLoaded = true;
         }).then(croppedDataUrl => {
           if (!croppedDataUrl) { done(); return; }
           captureOverflowSlices(qEl, 2).then((extras) => {
-          const payload = { type: 'SOLVE_SCREENSHOT_STEALTH', image: croppedDataUrl, questionText: (questionText.slice(0, 200) + dropdownOptionsNote(qEl)).slice(0, 900) };
+          const payload = { type: 'SOLVE_SCREENSHOT_STEALTH', marks: readMarks(qEl), image: croppedDataUrl, questionText: (questionText.slice(0, 200) + dropdownOptionsNote(qEl)).slice(0, 900) };
           // Only send a list when there is actually more of the question to
           // send; one image stays one image, and one billed vision call.
           if (extras.length) payload.images = [croppedDataUrl].concat(extras);
@@ -3861,7 +3895,7 @@ window.__answerlyQuizSolverLoaded = true;
                 });
                 if (richIframes.length) {
                   sendSolve(
-                    { type: 'SOLVE_QUESTION', question: questionText, options: [], isMultiSelect: false },
+                    { type: 'SOLVE_QUESTION', marks: readMarks(qEl), question: questionText, options: [], isMultiSelect: false },
                     (resp) => {
                       done();
                       if (!chrome.runtime.lastError && resp && !resp.error && resp.answer) {

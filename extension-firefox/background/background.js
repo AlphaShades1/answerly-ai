@@ -412,7 +412,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
               'Content-Type': 'application/json',
               'Authorization': `Bearer ${token}`,
             },
-            body: JSON.stringify({ question: message.question, options: message.options, blankContext: message.blankContext, isMultiSelect: message.isMultiSelect, blankCount: message.blankCount, fileContext, notesContext, quizTitle: message.quizTitle, relatedQuestions: message.relatedQuestions, ...(Array.isArray(message.stimulusImages) && message.stimulusImages.length ? { stimulusImages: message.stimulusImages } : {}) }),
+            body: JSON.stringify({ question: message.question, marks: message.marks, options: message.options, blankContext: message.blankContext, isMultiSelect: message.isMultiSelect, blankCount: message.blankCount, fileContext, notesContext, quizTitle: message.quizTitle, relatedQuestions: message.relatedQuestions, ...(Array.isArray(message.stimulusImages) && message.stimulusImages.length ? { stimulusImages: message.stimulusImages } : {}) }),
           });
           const data = await res.json();
           if (!res.ok) {
@@ -515,7 +515,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             // the screen. The backend already reads a list as one question; this
             // relay was simply dropping it, so only the visible part was ever
             // sent and rows below the fold came back unanswered.
-            body: JSON.stringify({ image: message.image, images: message.images, context: message.questionText, stealth: true, fileContext, notesContext, quizTitle: message.quizTitle }),
+            body: JSON.stringify({ image: message.image, images: message.images, context: message.questionText, marks: message.marks, stealth: true, fileContext, notesContext, quizTitle: message.quizTitle }),
           });
           const data = await res.json();
           if (!res.ok) {
