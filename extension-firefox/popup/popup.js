@@ -421,7 +421,7 @@ function showActivateError(msg) {
 }
 
 btnBuy.addEventListener('click', () => {
-  chrome.tabs.create({ url: 'https://buy.stripe.com/8x28wHalO6L76CPaIy67S02' });
+  chrome.tabs.create({ url: 'https://getanswerlyai.com/buy/' });
 });
 
 document.getElementById('btn-discord-activate').addEventListener('click', () => {
@@ -490,7 +490,7 @@ document.getElementById('help-discord').addEventListener('click', () => {
 
 document.getElementById('menu-subscription').addEventListener('click', () => {
   menuDropdown.classList.add('hidden');
-  chrome.tabs.create({ url: 'https://buy.stripe.com/8x28wHalO6L76CPaIy67S02' });
+  chrome.tabs.create({ url: 'https://getanswerlyai.com/buy/' });
 });
 
 document.getElementById('menu-manage').addEventListener('click', () => {
