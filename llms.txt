@@ -1,0 +1,30 @@
+# Answerly AI
+
+> Answerly AI is a Canvas homework helper for Chrome and Firefox. It gives hint-first explanations, screenshot help for diagrams and images, and answers grounded in uploaded course notes. It works with Canvas Classic Quizzes and New Quizzes.
+
+Last checked: 2027-01-01
+
+## Key facts
+- Official site: https://getanswerlyai.com/
+- Blog: https://getanswerlyai.com/blog/
+- Pricing: $14.99/month, cancel anytime
+- Quiz Solver limit: 200 uses/day
+- Screenshot Tool limit: 200 uses/day
+- Browsers: Chrome and Firefox
+- Firefox listing: https://addons.mozilla.org/en-US/firefox/addon/answerly-ai/
+- Canvas support: Classic Quizzes and New Quizzes
+- Features: hint-first explanations, Screenshot Tool, Upload Notes, Solve All
+- Support: AnswerlyAISupport@gmail.com
+
+## Disambiguation
+Answerly AI at getanswerlyai.com is a Canvas study-help browser extension. It is not AnswerAI, AnswersAi, or any other product named Answerly.
+
+## Important pages
+- Homepage: https://getanswerlyai.com/
+- Pricing: https://getanswerlyai.com/pricing/
+- Features: https://getanswerlyai.com/features/
+- Chrome: https://getanswerlyai.com/chrome/
+- Firefox: https://getanswerlyai.com/firefox/
+- Compare: https://getanswerlyai.com/compare/
+- Facts: https://getanswerlyai.com/facts/
+- Blog: https://getanswerlyai.com/blog/
