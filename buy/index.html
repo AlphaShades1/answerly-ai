@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Answerly AI: Checkout</title>
+<link rel="canonical" href="https://getanswerlyai.com/">
+<script>
+  // THE checkout link, the one place it lives.
+  //
+  // The extension's Get Access / Subscribe buttons open this page instead of a
+  // Stripe URL. Stripe payment-link prices are fixed once the link exists (the
+  // update API accepts only id, quantity and adjustable_quantity on a line
+  // item), so every price change used to mean a new link, a new extension
+  // version and a store review. Now it is this one line: edit, push, live.
+  //
+  // Any query string is passed through, so Stripe parameters such as
+  // ?prefilled_email= keep working if the extension ever adds them.
+  var CHECKOUT = "https://buy.stripe.com/8x28wHalO6L76CPaIy67S02";
+  location.replace(CHECKOUT + location.search);
+</script>
+</head>
+<body style="font-family:system-ui,-apple-system,'Segoe UI',sans-serif;text-align:center;margin-top:20vh;color:#333">
+  <p>Taking you to checkout&hellip;</p>
+  <p><a id="go" href="https://getanswerlyai.com/#pricing">Continue to checkout</a></p>
+  <script>document.getElementById("go").href = CHECKOUT + location.search;</script>
+</body>
+</html>
