@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+  <title>How Accurate Is Answerly AI? Graded Results From 19,230 Canvas Questions</title>
+  <meta name="description" content="We checked Answerly AI&#39;s answers against Canvas&#39;s own grading on 19,230 quiz questions. 94.4% were right. Here is how we measured it, and where it goes wrong." />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://getanswerlyai.com/blog/answerly-ai-accuracy.html" />
+  <link rel="icon" href="../assets/icon.png" />
+
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="Answerly AI" />
+  <meta property="og:title" content="How Accurate Is Answerly AI? Graded Results From 19,230 Canvas Questions" />
+  <meta property="og:description" content="We checked Answerly AI&#39;s answers against Canvas&#39;s own grading on 19,230 quiz questions. 94.4% were right. Here is how we measured it, and where it goes wrong." />
+  <meta property="og:url" content="https://getanswerlyai.com/blog/answerly-ai-accuracy.html" />
+  <meta property="og:image" content="https://getanswerlyai.com/assets/social-card.png?v=1" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Answerly AI, a Canvas quiz solver: hints, answers, screenshots and stealth mode" />
+  <meta name="twitter:image:alt" content="Answerly AI, a Canvas quiz solver: hints, answers, screenshots and stealth mode" />
+  <meta name="twitter:card" content="summary_large_image" />
+
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Article",
+  "headline": "How Accurate Is Answerly AI? Graded Results From 19,230 Canvas Questions",
+  "description": "We checked Answerly AI's answers against Canvas's own grading on 19,230 quiz questions. 94.4% were right. Here is how we measured it, and where it goes wrong.",
+  "author": {
+    "@type": "Organization",
+    "name": "Answerly AI"
+  },
+  "publisher": {
+    "@type": "Organization",
+    "name": "Answerly AI",
+    "logo": {
+      "@type": "ImageObject",
+      "url": "https://getanswerlyai.com/assets/icon.png"
+    }
+  },
+  "mainEntityOfPage": "https://getanswerlyai.com/blog/answerly-ai-accuracy.html",
+  "datePublished": "2027-01-01",
+  "dateModified": "2027-01-01"
+}
+  </script>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "How accurate is Answerly AI?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "On 19,230 Canvas quiz questions graded by Canvas between October 11 and December 31, 2026, 94.4% of Answerly AI's answers were marked correct. Counting the questions where the student changed the answer before submitting, the figure is 90.6%."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Is Answerly AI more accurate on Classic Quizzes or New Quizzes?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Slightly more accurate on New Quizzes: 96.3% across 2,524 graded questions, against 94.2% across 16,706 on Classic Quizzes. Both engines are supported."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Is Answerly AI 100% accurate?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "No. It is an AI model and it is sometimes wrong, most often when a course expects the exact wording of one textbook, or on long multi-part questions. That is why every answer comes with its reasoning, so you can check it."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "How do you measure accuracy?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "When a student opens the results page of a quiz they submitted, the extension records which questions Canvas marked right or wrong, and we count only the questions Answerly AI answered. Canvas's grading is the judge, not us. We publish totals only, never names, courses or questions."
+      }
+    }
+  ]
+}
+  </script>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="../style.css?v=11" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+
+  <style>
+    .article-wrap{max-width:760px;margin:0 auto;padding:120px 24px 80px}
+    .crumb{font-size:13px;color:var(--text-muted);margin-bottom:22px}
+    .crumb a{color:var(--text-muted);text-decoration:none}
+    .crumb a:hover{color:var(--purple)}
+    .article-wrap h1{font-size:clamp(30px,5vw,44px);font-weight:800;line-height:1.12;letter-spacing:-.02em;margin-bottom:14px}
+    .article-meta{font-size:13.5px;color:var(--text-muted);margin-bottom:36px;padding-bottom:24px;border-bottom:1px solid var(--border)}
+    .article-body h2{font-size:24px;font-weight:700;margin:42px 0 12px;letter-spacing:-.01em}
+    .article-body h3{font-size:18px;font-weight:600;margin:26px 0 8px;color:#e8e8f5}
+    .article-body p{color:#c8c8de;margin-bottom:16px;font-size:16.5px}
+    .article-body ul,.article-body ol{margin:0 0 18px;padding-left:22px;color:#c8c8de}
+    .article-body li{margin-bottom:9px}
+    .article-body strong{color:#fff;font-weight:600}
+    .article-body a{color:var(--purple);text-decoration:none}
+    .article-body a:hover{text-decoration:underline}
+    .lede{font-size:19px!important;color:#d8d8ea!important;line-height:1.6}
+    .callout{background:var(--bg-card);border:1px solid var(--border);border-left:3px solid var(--purple);border-radius:10px;padding:18px 20px;margin:26px 0}
+    .callout p{margin:0;font-size:15.5px}
+    .toc{background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:20px 24px;margin:26px 0}
+    .toc h3{margin:0 0 10px;font-size:15px;text-transform:uppercase;letter-spacing:.06em;color:var(--text-muted)}
+    .toc ol{margin:0;padding-left:20px}
+    .toc li{margin-bottom:7px;font-size:15.5px}
+    .cmp-scroll{overflow-x:auto;margin:26px 0 8px;-webkit-overflow-scrolling:touch}
+    table.cmp{border-collapse:collapse;width:100%;min-width:600px;font-size:14.5px}
+    table.cmp th,table.cmp td{border:1px solid var(--border);padding:11px 14px;text-align:left;vertical-align:top}
+    table.cmp thead th{background:rgba(124,92,252,.12);color:#fff;font-weight:700;font-size:13.5px}
+    table.cmp th.feat{background:var(--bg-card);color:#e8e8f5;font-weight:600;width:32%}
+    table.cmp td{color:#c8c8de}
+    .yes{color:#8be59a;font-weight:600}
+    .no{color:#e58b8b;font-weight:600}
+    .mid{color:#e5cf8b;font-weight:600}
+    .cmp-note{font-size:12.5px;color:var(--text-muted);margin:0 0 18px}
+    .steps{counter-reset:step;list-style:none;padding-left:0}
+    .steps li{counter-increment:step;position:relative;padding-left:44px;margin-bottom:18px}
+    .steps li::before{content:counter(step);position:absolute;left:0;top:-2px;width:28px;height:28px;border-radius:50%;background:rgba(124,92,252,.18);border:1px solid rgba(124,92,252,.4);color:#b9a4ff;font-weight:700;font-size:14px;display:flex;align-items:center;justify-content:center}
+    .steps li b{color:#fff;display:block;margin-bottom:3px}
+    .cta-box{background:linear-gradient(135deg,rgba(124,92,252,.14),rgba(124,92,252,.04));border:1px solid rgba(124,92,252,.3);border-radius:16px;padding:30px 26px;margin:44px 0 10px;text-align:center}
+    .cta-box h3{margin:0 0 8px;font-size:21px;color:#fff}
+    .cta-box p{color:#c8c8de;margin:0 0 18px;font-size:15.5px}
+    .cta-box a{display:inline-block;background:var(--purple);color:#fff;padding:12px 26px;border-radius:50px;font-weight:600;text-decoration:none}
+    .cta-box a:hover{background:var(--purple-dark)}
+    .faq-block{margin-top:40px}
+    .faq-block h2{margin-bottom:6px}
+    .qa{border-top:1px solid var(--border);padding:18px 0}
+    .qa h3{margin:0 0 6px;font-size:16.5px;color:#fff}
+    .qa p{margin:0;font-size:15.5px}
+    .related{margin-top:44px;padding-top:24px;border-top:1px solid var(--border)}
+    .related a{color:var(--purple);text-decoration:none;font-weight:600}
+  </style>
+  <style>
+    .stat-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:14px;margin:26px 0}
+    .stat{background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:18px 16px;text-align:center}
+    .stat b{display:block;font-size:30px;font-weight:800;color:#fff;letter-spacing:-.02em}
+    .stat span{font-size:13.5px;color:var(--text-muted)}
+  </style>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "Home",
+      "item": "https://getanswerlyai.com/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "Blog",
+      "item": "https://getanswerlyai.com/blog/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 3,
+      "name": "How Accurate Is Answerly AI? Graded Results From 19,230 Canvas Questions",
+      "item": "https://getanswerlyai.com/blog/answerly-ai-accuracy.html"
+    }
+  ]
+}
+  </script>
+</head>
+
+<body>
+
+  <nav class="nav">
+    <div class="nav-inner">
+      <a href="../" class="nav-logo">
+        <img src="../assets/icon.png" alt="Answerly AI" class="nav-icon" width="128" height="128" decoding="async" />
+        <span>Answerly AI</span>
+      </a>
+      <div class="nav-links">
+        <a href="../#features">Features</a>
+        <a href="../#how">How It Works</a>
+        <a href="../#pricing">Pricing</a>
+        <a href="./">Blog</a>
+      </div>
+      <a href="https://chromewebstore.google.com/detail/answerly-ai-%E2%80%94-canvas-home/gmekadimanglmacabjkmaigckocobnnc" target="_blank" class="nav-cta">Get Started →</a>
+    </div>
+  </nav>
+
+    <main class="article-wrap">
+    <div class="crumb"><a href="../">Home</a> &nbsp;/&nbsp; <a href="./">Blog</a> &nbsp;/&nbsp; Accuracy</div>
+
+    <article>
+      <h1>How Accurate Is Answerly AI? Graded Results From 19,230 Canvas Questions</h1>
+      <div class="article-meta">Data · Published January 1, 2027 · ~6 min read</div>
+
+      <div class="article-body">
+        <p class="lede">Every quiz tool says it is accurate. We would rather show you. This page counts how often Answerly AI's answers were marked right by Canvas itself, on real graded quizzes, and explains exactly how we got the numbers and where it still goes wrong.</p>
+
+        <div class="stat-row">
+          <div class="stat"><b>94.4%</b><span>of answers graded correct</span></div>
+          <div class="stat"><b>19,230</b><span>graded questions</span></div>
+          <div class="stat"><b>1,780</b><span>quizzes</span></div>
+          <div class="stat"><b>641</b><span>students</span></div>
+        </div>
+
+        <h2>The short answer</h2>
+        <p>Between October 11 and December 31, 2026, Canvas graded 19,230 quiz questions that Answerly AI answered. <strong>94.4% of them were marked correct.</strong></p>
+        <p>If you also count the questions where the student changed Answerly's answer before submitting, the figure is <strong>90.6%</strong> across 20,056 questions. We show both, because the honest number depends on what you want to know: how often the AI is right, or how often students who use it got the question right.</p>
+
+        <h2>How we measured it</h2>
+        <p>After you submit a Canvas quiz and open its results page, Canvas shows which questions you got right and which you got wrong. The extension reads that page and matches each graded question to the questions Answerly AI answered for you. This is described in our <a href="../privacy.html">privacy policy</a>.</p>
+        <p>That means <strong>Canvas's own grading is the judge</strong>, not us. We are not checking answers against a key we wrote ourselves. We publish totals only. No names, courses, schools, quiz titles or questions appear anywhere on this page.</p>
+
+        <h3>What we counted, and what we left out</h3>
+        <ul>
+          <li><strong>Counted:</strong> every graded question Answerly AI answered where the student kept its answer.</li>
+          <li><strong>Partial credit counts as wrong.</strong> 141 questions got partial credit. We counted all of them as misses, which pulls the number down slightly.</li>
+          <li><strong>Left out: 826 questions in total</strong>, for three reasons. Some questions fall under more than one, so the reasons below add up to a little more than 826.
+            <ul>
+              <li>The student changed the answer before submitting (154). These are in the 90.6% figure, not the 94.4% one.</li>
+              <li>The results page was set to show only the questions a student got wrong (647). Those pages hide every right answer, so counting them would only ever count misses.</li>
+              <li>The answer was never selected on the page, or the page showed a submitted key we could not compare against (47).</li>
+            </ul>
+          </li>
+        </ul>
+
+        <h2>The results</h2>
+        <div class="cmp-scroll">
+          <table class="cmp">
+            <thead><tr><th class="feat">Group</th><th>Graded questions</th><th>Marked correct</th></tr></thead>
+            <tbody>
+              <tr><th class="feat">All graded questions</th><td>19,230</td><td><span class="yes">94.4%</span></td></tr>
+              <tr><th class="feat">Classic Quizzes</th><td>16,706</td><td><span class="yes">94.2%</span></td></tr>
+              <tr><th class="feat">New Quizzes</th><td>2,524</td><td><span class="yes">96.3%</span></td></tr>
+              <tr><th class="feat">Including answers the student changed</th><td>20,056</td><td><span class="yes">90.6%</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="cmp-note">Canvas-graded results, October 11 to December 31, 2026.</p>
+
+        <h3>Month by month</h3>
+        <div class="cmp-scroll">
+          <table class="cmp">
+            <thead><tr><th class="feat">Month</th><th>Graded questions</th><th>Marked correct</th></tr></thead>
+            <tbody>
+              <tr><th class="feat">October 2026</th><td>4,406</td><td>90.4%</td></tr>
+              <tr><th class="feat">November 2026</th><td>6,955</td><td>94.5%</td></tr>
+              <tr><th class="feat">December 2026</th><td>7,869</td><td><span class="yes">96.6%</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>The number went up every month, and it would be easy to claim all of that as the AI getting smarter. Part of it is. We fixed real problems, like translated sentences losing their final full stop, which an exact-match answer box marks wrong. But part of it is a measurement fix: until December, the way we read New Quizzes results pages recorded some right answers as wrong. So treat October as a low estimate, not the true starting point.</p>
+
+        <h2>Where it goes wrong</h2>
+        <p>Around 1 answer in 18 is still wrong. These are the patterns we see most:</p>
+        <ul>
+          <li><strong>Wording from one textbook.</strong> Some courses only accept the exact phrase their book uses. A history course might only accept <em>the Treaty of Versailles</em> when the AI writes the equally correct <em>the Versailles Treaty</em>. No model can know which form your book prints. Uploading your course notes fixes most of this.</li>
+          <li><strong>Long, multi-part questions.</strong> The hardest questions on a paper take the AI the longest to reason through, and they are wrong more often than short ones. That is true of any AI, and of people.</li>
+          <li><strong>Exact formatting.</strong> An answer box that wants "20" will reject "0.2", and one that wants "2,7,4,6" will reject "2, 7, 4, 6". We fix these patterns as we find them, and several were fixed during this period.</li>
+        </ul>
+
+        <h3>What these numbers do not cover</h3>
+        <ul>
+          <li><strong>Essays and short written answers.</strong> An instructor grades those by hand, often later, so they are not in this data.</li>
+          <li><strong>Most screenshot answers.</strong> A screenshot is hard to match to a graded question, so these numbers mostly describe the Quiz Solver.</li>
+          <li><strong>Quizzes whose results you never open.</strong> We only see results pages students choose to view.</li>
+        </ul>
+
+        <div class="callout"><p><strong>The practical takeaway:</strong> on a typical 20-question Canvas quiz, expect about one answer to be wrong. Every answer comes with its reasoning, so read it, and check any answer that doesn't match what you remember from class.</p></div>
+
+        <h2>How to get the most accurate answers</h2>
+        <ol class="steps">
+          <li><b>Upload your course notes</b>Lecture slides or a study guide let the AI answer in your instructor's wording instead of general wording. This is the single biggest improvement for courses that grade on exact terms.</li>
+          <li><b>Read the reasoning</b>If the explanation doesn't match what you were taught, trust your notes.</li>
+          <li><b>Use the Screenshot Tool for pictures</b>Graphs, diagrams and chemical structures are read best from a screenshot.</li>
+        </ol>
+
+        <div class="cta-box">
+          <h3>See how it does on your next quiz</h3>
+          <p>Every major Canvas question type, a screenshot tool for everything else, and the reasoning behind every answer. Chrome and Firefox.</p>
+          <a href="../#pricing">Get Answerly AI →</a>
+        </div>
+
+        <div class="faq-block">
+          <h2>Frequently asked questions</h2>
+          <div class="qa"><h3>How accurate is Answerly AI?</h3><p>On 19,230 Canvas quiz questions graded by Canvas between October 11 and December 31, 2026, 94.4% of Answerly AI's answers were marked correct. Counting the questions where the student changed the answer before submitting, the figure is 90.6%.</p></div>
+          <div class="qa"><h3>Is Answerly AI more accurate on Classic Quizzes or New Quizzes?</h3><p>Slightly more accurate on New Quizzes: 96.3% across 2,524 graded questions, against 94.2% across 16,706 on Classic Quizzes. Both engines are supported.</p></div>
+          <div class="qa"><h3>Is Answerly AI 100% accurate?</h3><p>No. It is an AI model and it is sometimes wrong, most often when a course expects the exact wording of one textbook, or on long multi-part questions. That is why every answer comes with its reasoning, so you can check it.</p></div>
+          <div class="qa"><h3>How do you measure accuracy?</h3><p>When a student opens the results page of a quiz they submitted, the extension records which questions Canvas marked right or wrong, and we count only the questions Answerly AI answered. Canvas's grading is the judge, not us. We publish totals only, never names, courses or questions.</p></div>
+        </div>
+
+        <div class="related">
+          How it works: <a href="./how-answerly-ai-works.html">How Answerly AI Works: The Complete Guide →</a><br />
+          Compare: <a href="./best-canvas-quiz-solver-comparison.html">Best Canvas Quiz Solver: Answerly AI vs the Alternatives →</a>
+        </div>
+      </div>
+    </article>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+      <div class="footer-logo">
+        <img src="../assets/icon.png" alt="Answerly AI" class="nav-icon" width="128" height="128" loading="lazy" decoding="async" />
+        <span>Answerly AI</span>
+      </div>
+      <div class="footer-links">
+        <a href="../">Home</a>
+        <a href="./">Blog</a>
+        <a href="../privacy.html">Privacy Policy</a>
+        <a href="mailto:AnswerlyAISupport@gmail.com">Support</a>
+      </div>
+      <p class="footer-copy">© 2026 Answerly AI. All rights reserved.</p>
+    </div>
+  </footer>
+
+</body>
+</html>
